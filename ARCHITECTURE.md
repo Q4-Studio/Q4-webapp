@@ -414,8 +414,6 @@ useEffect(() => {
 **File**: `.env.local` (NON committato su git)
 
 ```env
-# Site key Cloudflare Turnstile dei form (pubblica)
-VITE_TURNSTILE_SITE_KEY=0x4AAAAAAA...
 
 # Supabase Configuration
 VITE_SUPABASE_URL=https://xxx.supabase.co
@@ -556,7 +554,6 @@ useEffect(() => {
 - ✅ Verifica che `published = true` nel DB
 
 ### 3. Form non invia
-- ✅ Verifica `VITE_TURNSTILE_SITE_KEY` (Vercel o `.env.local`)
 - ✅ Controlla nel Network tab la risposta di `POST https://webhook.q4s.tech/v1/submit/frm_…`
   (`origin` = dominio non ammesso nell'endpoint, `captcha` = Turnstile, `validation` = campi)
 - ✅ Controlla invii e lavori nel pannello di form-webhooks (`npm run forms -- jobs`)

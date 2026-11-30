@@ -12,7 +12,9 @@ import { createClient, type Q4FormsResult } from './q4forms';
 
 const SUBMIT_BASE = 'https://webhook.q4s.tech/v1/submit/';
 
-export const TURNSTILE_SITE_KEY = (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined) || '';
+// Widget Turnstile per q4.studio e www.q4.studio. VITE_TURNSTILE_SITE_KEY la
+// sostituisce solo per prove (es. la chiave di test 1x00000000000000000000AA).
+export const TURNSTILE_SITE_KEY = (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined) || '0x4AAAAAAGaAROSGbSudbfZD';
 
 // Stream GA4 del sito: serve all'helper per leggere session id e numero dal cookie _ga_<ID>.
 const GA_MEASUREMENT_ID = 'G-1CJ2SD465E';
