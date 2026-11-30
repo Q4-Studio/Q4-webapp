@@ -414,9 +414,8 @@ useEffect(() => {
 **File**: `.env.local` (NON committato su git)
 
 ```env
-# Webhook GoHighLevel dei form: letti solo da api/lead.ts (server), mai VITE_
-CONTACT_WEBHOOK_URL=https://services.leadconnectorhq.com/hooks/.../webhook-trigger/...
-SUPPORT_WEBHOOK_URL=https://services.leadconnectorhq.com/hooks/.../webhook-trigger/...
+# Site key Cloudflare Turnstile dei form (pubblica)
+VITE_TURNSTILE_SITE_KEY=0x4AAAAAAA...
 
 # Supabase Configuration
 VITE_SUPABASE_URL=https://xxx.supabase.co
@@ -433,10 +432,12 @@ const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 - `.env.local` è escluso da git tramite `*.local` in `.gitignore`
 - Usa sempre `VITE_SUPABASE_ANON_KEY` (non service_role) nel browser
 - Le chiavi service_role NON possono essere usate client-side
-- I form (contatti e supporto app) inviano a `POST /api/lead` (Vercel Function in
-  `api/lead.ts`), che controlla origine, honeypot, tempo di compilazione e campi
-  e solo dopo inoltra al webhook: l'URL del webhook non è nel bundle. In `npm run dev`
-  lo stesso handler è servito da `server/apiDevPlugin.ts`
+- I form (contatti e supporto app) inviano al backend form-webhooks
+  (`https://webhook.q4s.tech`, repo `skebby11/form-webhooks`) tramite `lib/forms.ts`
+  e l'helper `lib/q4forms.ts`: Turnstile, origine ammessa, limite di invii, honeypot,
+  campi, salvataggio ed email di notifica stanno nel backend. Nel bundle ci sono solo
+  gli id degli endpoint e la site key Turnstile, entrambi pubblici. In locale
+  (`localhost`) il backend risponde `origin`: è voluto
 
 ---
 
@@ -555,9 +556,10 @@ useEffect(() => {
 - ✅ Verifica che `published = true` nel DB
 
 ### 3. Form non invia
-- ✅ Verifica `CONTACT_WEBHOOK_URL` / `SUPPORT_WEBHOOK_URL` (Vercel o `.env.local`)
-- ✅ Controlla nel Network tab la risposta di `POST /api/lead` (422 = campo non valido, 502 = webhook)
-- ✅ Controlla i log della function `api/lead` su Vercel
+- ✅ Verifica `VITE_TURNSTILE_SITE_KEY` (Vercel o `.env.local`)
+- ✅ Controlla nel Network tab la risposta di `POST https://webhook.q4s.tech/v1/submit/frm_…`
+  (`origin` = dominio non ammesso nell'endpoint, `captcha` = Turnstile, `validation` = campi)
+- ✅ Controlla invii e lavori nel pannello di form-webhooks (`npm run forms -- jobs`)
 
 ### 4. Animazioni non funzionano
 - ✅ Verifica import di GSAP e plugin

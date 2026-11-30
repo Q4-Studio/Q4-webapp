@@ -35,10 +35,8 @@ Sito web ufficiale di **Q4 Studio**, agenzia specializzata in Meta Advertising, 
 
    Crea un file `.env.local` nella root del progetto:
    ```env
-   # Webhook GoHighLevel dei form (solo server, vedi api/lead.ts).
-   # Vuoti = invio simulato in locale.
-   CONTACT_WEBHOOK_URL=your_gohighlevel_webhook_url
-   SUPPORT_WEBHOOK_URL=your_gohighlevel_support_webhook_url
+   # Site key Cloudflare Turnstile dei form (backend form-webhooks, vedi lib/forms.ts)
+   VITE_TURNSTILE_SITE_KEY=your_turnstile_site_key
 
    # Supabase Configuration
    VITE_SUPABASE_URL=https://your-project.supabase.co

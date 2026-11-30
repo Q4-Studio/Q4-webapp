@@ -224,6 +224,12 @@ for (const page of ['about', 'contact', 'privacy']) {
     !!posthogHost && scriptSrc.split(/\s+/).includes(posthogHost),
   );
   check('CSP con endpoint di report (report-uri)', /report-uri\s+https:\/\//.test(csp));
+  // I form usano Cloudflare Turnstile (lib/useTurnstile.ts): script e iframe da challenges.cloudflare.com.
+  const frameSrc = (csp.match(/frame-src([^;]*)/) || [])[1] || '';
+  check(
+    'CSP ammette Turnstile in script-src e frame-src',
+    scriptSrc.split(/\s+/).includes('https://challenges.cloudflare.com') && frameSrc.split(/\s+/).includes('https://challenges.cloudflare.com'),
+  );
 }
 
 // 11. security.txt (RFC 9116) presente e non in scadenza entro 30 giorni.

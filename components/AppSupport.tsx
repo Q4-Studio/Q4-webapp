@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Send, CheckCircle, AlertCircle, HelpCircle, MessageSquare, Mail } from 'lucide-react';
 import Reveal from './home2/Reveal';
 import SubHero from './home2/SubHero';
@@ -7,7 +7,8 @@ import { IconBox } from './ResourceCard';
 import { lightFormClasses as t } from './ContactForm';
 import posthog from '../lib/posthog';
 import { Sentry } from '../lib/sentry';
-import { HoneypotField, LEAD_LIMITS, submitLead, useFormStartedAt } from '../lib/lead';
+import { formErrorMessage, isConfigError, LEAD_LIMITS, sendForm, supportClient } from '../lib/forms';
+import { useTurnstile } from '../lib/useTurnstile';
 
 
 const TOPICS = [
@@ -31,7 +32,8 @@ const AppSupport: React.FC = () => {
     subject: '',
     message: ''
   });
-  const startedAt = useFormStartedAt();
+  const openedAt = useRef(Date.now());
+  const turnstile = useTurnstile('support', 'light');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitStatus, setSubmitStatus] = useState<'idle' | 'success' | 'error'>('idle');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -45,48 +47,56 @@ const AppSupport: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const formElement = e.currentTarget;
     setIsSubmitting(true);
     setSubmitStatus('idle');
     setErrorMessage(null);
     let autoReset = true;
+    const contact = "Contattaci direttamente tramite l'app.";
 
     try {
-      // Validazione e inoltro al webhook del CRM in api/lead.ts.
-      const result = await submitLead('support', formElement, startedAt.current, formData);
+      const turnstileToken = await turnstile.getToken();
+      if (!turnstileToken) {
+        setSubmitStatus('error');
+        setErrorMessage(`Verifica di sicurezza non riuscita. Ricarica la pagina e riprova. ${contact}`);
+        autoReset = false;
+        posthog.capture('support_request_submission_failed', { failure_type: 'captcha_unavailable' });
+        Sentry.captureMessage('support_request_turnstile_unavailable', { level: 'warning', tags: { form: 'app_support' } });
+        return;
+      }
 
-      if (result.status === 'sent' || result.status === 'demo') {
+      // Validazione, salvataggio e email di notifica nel backend dei form (lib/forms.ts).
+      const result = await sendForm(
+        supportClient,
+        { ...formData, source: 'Q4 CRM App - Support Page' },
+        { turnstileToken, openedAt: openedAt.current },
+      );
+      turnstile.reset();
+
+      if (result.ok) {
         setSubmitStatus('success');
         setFormData({ name: '', email: '', phone: '', subject: '', message: '' });
         posthog.capture('support_request_submitted');
-      } else if (result.status === 'filtered') {
-        setSubmitStatus('error');
-        setErrorMessage("Non siamo riusciti a inviare la richiesta. Contattaci direttamente tramite l'app.");
-        autoReset = false;
-        posthog.capture('support_request_submission_filtered', { reason: result.reason });
-        Sentry.captureMessage('support_request_submission_filtered', {
-          level: 'warning',
-          tags: { form: 'app_support', reason: result.reason },
-        });
-      } else if (result.status === 'invalid') {
-        setSubmitStatus('error');
-        setErrorMessage(result.message);
-        autoReset = false;
-        posthog.capture('support_request_submission_failed', { failure_type: 'invalid_field', field: result.field });
       } else {
         setSubmitStatus('error');
-        posthog.capture('support_request_submission_failed', { failure_type: 'http_error' });
-        Sentry.captureMessage('support_request_submission_failed', {
-          level: 'error',
-          tags: { form: 'app_support', failure_type: 'http_error' },
-          extra: { status: result.httpStatus },
+        setErrorMessage(formErrorMessage(result, contact));
+        autoReset = false;
+        posthog.capture('support_request_submission_failed', {
+          failure_type: result.error,
+          fields: result.fields ? Object.keys(result.fields).join(',') : undefined,
         });
+        if (isConfigError(result)) {
+          Sentry.captureMessage('support_request_submission_failed', {
+            level: 'error',
+            tags: { form: 'app_support', failure_type: result.error },
+            extra: { fields: result.fields },
+          });
+        }
       }
     } catch (error) {
       console.error('Form submission error:', error);
       setSubmitStatus('error');
-      posthog.capture('support_request_submission_failed', { failure_type: 'network_error' });
-      Sentry.captureException(error, { tags: { form: 'app_support', failure_type: 'network_error' } });
+      posthog.capture('support_request_submission_failed', { failure_type: 'exception' });
+      Sentry.captureException(error, { tags: { form: 'app_support', failure_type: 'exception' } });
     } finally {
       setIsSubmitting(false);
       if (autoReset) setTimeout(() => setSubmitStatus('idle'), 5000);
@@ -124,7 +134,6 @@ const AppSupport: React.FC = () => {
         <PaperBlock padding="px-5 py-14 md:px-20 md:py-[100px]">
           <h2 id="supporto-form" className="h-l" style={{ fontSize: 'clamp(2.25rem, 4.4vw, 4.5rem)' }}>Invia una richiesta di supporto.</h2>
           <form onSubmit={handleSubmit} className="relative mx-auto mt-12 max-w-[960px] rounded-3xl bg-white p-6 shadow-[0_30px_70px_-30px_rgba(76,29,149,0.35)] md:mt-16 md:p-12">
-            <HoneypotField />
             <div className="mb-6 grid grid-cols-1 gap-6 md:grid-cols-2">
               <div>
                 <label htmlFor="name" className={labelClass}>Nome e Cognome *</label>
@@ -183,6 +192,8 @@ const AppSupport: React.FC = () => {
                 <span>{errorMessage ?? "Errore nell'invio. Riprova o contattaci direttamente tramite l'app."}</span>
               </div>
             )}
+
+            <div ref={turnstile.containerRef} className="flex justify-center [&:not(:empty)]:mb-6" />
 
             <div className="flex justify-center">
               <button type="submit" disabled={isSubmitting} className="btn btn-dark disabled:cursor-not-allowed disabled:opacity-50">
