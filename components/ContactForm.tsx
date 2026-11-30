@@ -3,10 +3,12 @@ import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { Send, CheckCircle, AlertCircle } from 'lucide-react';
 import { company } from '../data/companyPages';
-import { getAttribution, getGaClientId, getGaSessionId } from '../utils/attribution';
+import { getAttribution } from '../utils/attribution';
 import { pushDataLayerEvent } from '../utils/dataLayer';
 import posthog from '../lib/posthog';
 import { Sentry } from '../lib/sentry';
+import { contactClient, formErrorMessage, isConfigError, LEAD_LIMITS, newEventId, sendForm } from '../lib/forms';
+import { useTurnstile } from '../lib/useTurnstile';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -70,8 +72,14 @@ const ContactForm: React.FC<ContactFormProps> = ({ showHeader = true, subject, h
     company: '',
     message: ''
   });
+  // event_id del lead: resta lo stesso nei tentativi dopo un errore (il backend
+  // non crea doppioni) e cambia dopo un invio riuscito.
+  const eventIdRef = useRef(newEventId());
+  const turnstile = useTurnstile('contact', light ? 'light' : 'dark');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitStatus, setSubmitStatus] = useState<'idle' | 'success' | 'error'>('idle');
+  // Messaggio d'errore specifico (campo da correggere, verifica fallita); null = generico.
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   // Email da `company` (data/companyPages.ts), la stessa di schema e pagine aziendali.
   const { email } = company;
 
@@ -117,103 +125,95 @@ const ContactForm: React.FC<ContactFormProps> = ({ showHeader = true, subject, h
     });
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setIsSubmitting(true);
     setSubmitStatus('idle');
+    setErrorMessage(null);
+    let autoReset = true;
+    const formContext = subject ? 'service_inquiry' : 'general_inquiry';
 
-    // Un solo event_id per il lead, condiviso tra il webhook CRM e il dataLayer:
-    // permette di far quadrare la riga nel CRM con l'evento GA4 (e in futuro con
-    // una eventuale Conversions API) senza mandare dati personali a Google.
-    const eventId = typeof crypto !== 'undefined' && crypto.randomUUID
-      ? crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    // Un solo event_id per il lead, condiviso tra il backend dei form e il
+    // dataLayer: fa quadrare il lead salvato con l'evento GA4 senza mandare
+    // dati personali a Google. UTM, click id e cookie GA4 li aggiunge l'helper.
+    const eventId = eventIdRef.current;
     const attribution = getAttribution();
-    const gaClientId = getGaClientId();
-    const gaSessionId = getGaSessionId();
 
-    const notifyGa4 = () => {
-      pushDataLayerEvent('generate_lead', {
-        event_id: eventId,
-        form_name: subject ? 'contact_form_context' : 'contact_form',
-        lead_company: formData.company,
-        page_url: window.location.href,
-        ...attribution
-      });
-    };
-
+    let tokenUsed = false;
     try {
-      // Get webhook URL from environment variable or use placeholder
-      const webhookUrl = import.meta.env.VITE_WEBHOOK_URL || '';
-      const submissionPayload = {
-        ...formData,
-        ...(subject ? { subject } : {}),
-        timestamp: new Date().toISOString(),
-        source: 'Q4 Studio Website',
-        event_id: eventId,
-        page_url: window.location.href,
-        ...attribution,
-        ...(gaClientId ? { ga_client_id: gaClientId } : {}),
-        ...(gaSessionId ? { ga_session_id: gaSessionId } : {})
-      };
-
-      if (!webhookUrl) {
-        console.warn('VITE_WEBHOOK_URL not configured. Form data:', submissionPayload);
-        // Simulate success for demo purposes
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        setSubmitStatus('success');
-        setFormData({ name: '', email: '', phone: '', company: '', message: '' });
-        notifyGa4();
-        posthog.capture('contact_form_submitted', {
-          form_context: subject ? 'service_inquiry' : 'general_inquiry',
-          submission_mode: 'demo',
-        });
+      const token = await turnstile.getToken();
+      if (token.status === 'unmounted') return;
+      if (token.status !== 'ok') {
+        setSubmitStatus('error');
+        autoReset = false;
+        if (token.status === 'interactive') {
+          // La casella di verifica è visibile: basta completarla e reinviare.
+          setErrorMessage('Completa la verifica di sicurezza qui sopra e invia di nuovo.');
+          posthog.capture('contact_form_submission_failed', { form_context: formContext, failure_type: 'captcha_pending' });
+        } else {
+          setErrorMessage(`Verifica di sicurezza non riuscita. Riprova tra poco, oppure scrivici a ${email}.`);
+          posthog.capture('contact_form_submission_failed', { form_context: formContext, failure_type: 'captcha_unavailable' });
+          Sentry.captureMessage('contact_form_turnstile_unavailable', { level: 'warning', tags: { form: 'contact' } });
+        }
         return;
       }
 
-      const response = await fetch(webhookUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(submissionPayload)
-      });
+      tokenUsed = true;
+      const result = await sendForm(
+        contactClient,
+        { ...formData, subject, source: 'Q4 Studio Website', event_id: eventId },
+        token,
+      );
 
-      if (response.ok) {
+      if (result.ok) {
+        eventIdRef.current = newEventId();
         setSubmitStatus('success');
         setFormData({ name: '', email: '', phone: '', company: '', message: '' });
-        notifyGa4();
-        posthog.capture('contact_form_submitted', {
-          form_context: subject ? 'service_inquiry' : 'general_inquiry',
-          submission_mode: 'webhook',
+        // generate_lead solo per un lead salvato davvero dal backend.
+        pushDataLayerEvent('generate_lead', {
+          event_id: eventId,
+          form_name: subject ? 'contact_form_context' : 'contact_form',
+          lead_company: formData.company,
+          page_url: window.location.href,
+          ...attribution
         });
+        posthog.capture('contact_form_submitted', { form_context: formContext, submission_mode: 'q4forms' });
       } else {
         setSubmitStatus('error');
+        setErrorMessage(formErrorMessage(result, `Scrivici a ${email}.`, { subject: 'Richiesta' }));
+        autoReset = false;
         posthog.capture('contact_form_submission_failed', {
-          form_context: subject ? 'service_inquiry' : 'general_inquiry',
-          failure_type: 'http_error',
+          form_context: formContext,
+          failure_type: result.error,
+          fields: result.fields ? Object.keys(result.fields).join(',') : undefined,
         });
-        Sentry.captureMessage('contact_form_submission_failed', {
-          level: 'error',
-          tags: { form: 'contact', failure_type: 'http_error' },
-          extra: { status: response.status, event_id: eventId },
-        });
+        if (isConfigError(result)) {
+          Sentry.captureMessage('contact_form_submission_failed', {
+            level: 'error',
+            tags: { form: 'contact', failure_type: result.error },
+            extra: { fields: result.fields, event_id: eventId },
+          });
+        }
       }
     } catch (error) {
       console.error('Form submission error:', error);
       setSubmitStatus('error');
+      autoReset = false;
       posthog.capture('contact_form_submission_failed', {
-        form_context: subject ? 'service_inquiry' : 'general_inquiry',
-        failure_type: 'network_error',
+        form_context: formContext,
+        failure_type: 'exception',
       });
       Sentry.captureException(error, {
-        tags: { form: 'contact', failure_type: 'network_error' },
+        tags: { form: 'contact', failure_type: 'exception' },
         extra: { event_id: eventId },
       });
     } finally {
+      // Il token Turnstile è monouso: dopo un tentativo, riuscito, fallito o
+      // interrotto da un'eccezione, ne serve uno nuovo.
+      if (tokenUsed) turnstile.reset();
       setIsSubmitting(false);
-      // Reset status after 5 seconds
-      setTimeout(() => setSubmitStatus('idle'), 5000);
+      // Il successo sparisce dopo 5 secondi; un errore resta finché l'utente non reinvia.
+      if (autoReset) setTimeout(() => setSubmitStatus('idle'), 5000);
     }
   };
 
@@ -253,6 +253,7 @@ const ContactForm: React.FC<ContactFormProps> = ({ showHeader = true, subject, h
                 id="name"
                 name="name"
                 value={formData.name}
+                maxLength={LEAD_LIMITS.name}
                 onChange={handleChange}
                 required
                 className={inputClass}
@@ -269,6 +270,7 @@ const ContactForm: React.FC<ContactFormProps> = ({ showHeader = true, subject, h
                 id="email"
                 name="email"
                 value={formData.email}
+                maxLength={LEAD_LIMITS.email}
                 onChange={handleChange}
                 required
                 className={inputClass}
@@ -287,6 +289,7 @@ const ContactForm: React.FC<ContactFormProps> = ({ showHeader = true, subject, h
                 id="phone"
                 name="phone"
                 value={formData.phone}
+                maxLength={LEAD_LIMITS.phone}
                 onChange={handleChange}
                 required
                 className={inputClass}
@@ -303,6 +306,7 @@ const ContactForm: React.FC<ContactFormProps> = ({ showHeader = true, subject, h
                 id="company"
                 name="company"
                 value={formData.company}
+                maxLength={LEAD_LIMITS.company}
                 onChange={handleChange}
                 required
                 className={inputClass}
@@ -319,6 +323,7 @@ const ContactForm: React.FC<ContactFormProps> = ({ showHeader = true, subject, h
               id="message"
               name="message"
               value={formData.message}
+              maxLength={LEAD_LIMITS.message}
               onChange={handleChange}
               rows={5}
               className={`${inputClass} resize-none`}
@@ -337,9 +342,12 @@ const ContactForm: React.FC<ContactFormProps> = ({ showHeader = true, subject, h
           {submitStatus === 'error' && (
             <div role="alert" className={`mb-6 p-4 rounded-xl flex items-center gap-3 ${t.error}`}>
               <AlertCircle className="w-5 h-5" />
-              <span>Errore nell'invio. Riprova o contattaci direttamente via email.</span>
+              <span>{errorMessage ?? "Errore nell'invio. Riprova o contattaci direttamente via email."}</span>
             </div>
           )}
+
+          {/* Turnstile: di solito invisibile, compare solo se serve una verifica in più. */}
+          <div ref={turnstile.containerRef} className="flex justify-center [&:not(:empty)]:mb-6" />
 
           <div className="flex justify-center">
             <button

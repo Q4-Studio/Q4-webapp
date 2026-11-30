@@ -211,6 +211,39 @@ for (const page of ['about', 'contact', 'privacy']) {
   const global = headers.find((h) => h.source === '/(.*)');
   const hasVary = !!global && global.headers.some((h) => h.key === 'Vary' && /Accept/.test(h.value) && /Accept-Encoding/.test(h.value));
   check('vercel.json imposta Vary: Accept', hasVary);
+
+  // 10. La CSP deve ammettere gli script del proxy PostHog (lib/posthog.ts):
+  // con l'host fuori da script-src registrazioni, survey e autocapture venivano
+  // bloccati in silenzio (pen test 30/11/2026, F-01).
+  const csp = global?.headers.find((h) => h.key === 'Content-Security-Policy')?.value || '';
+  const scriptSrc = (csp.match(/script-src([^;]*)/) || [])[1] || '';
+  const posthogSource = readFileSync(join(distDir, '..', 'lib', 'posthog.ts'), 'utf-8');
+  const posthogHost = (posthogSource.match(/posthogHost\s*=\s*'([^']+)'/) || [])[1];
+  check(
+    `CSP script-src include l'host PostHog (${posthogHost || 'non trovato'})`,
+    !!posthogHost && scriptSrc.split(/\s+/).includes(posthogHost),
+  );
+  check('CSP con endpoint di report (report-uri)', /report-uri\s+https:\/\//.test(csp));
+  // I form usano Cloudflare Turnstile (lib/useTurnstile.ts): script e iframe da challenges.cloudflare.com.
+  const frameSrc = (csp.match(/frame-src([^;]*)/) || [])[1] || '';
+  check(
+    'CSP ammette Turnstile in script-src e frame-src',
+    scriptSrc.split(/\s+/).includes('https://challenges.cloudflare.com') && frameSrc.split(/\s+/).includes('https://challenges.cloudflare.com'),
+  );
+}
+
+// 11. security.txt (RFC 9116) presente e non in scadenza entro 30 giorni.
+{
+  const path = join(distDir, '.well-known', 'security.txt');
+  const text = existsSync(path) ? readFileSync(path, 'utf-8') : '';
+  const expires = Date.parse((text.match(/^Expires:\s*(.+)$/m) || [])[1] || '');
+  const daysLeft = Math.floor((expires - Date.now()) / 86_400_000);
+  check('security.txt presente con Contact', /^Contact:\s*\S+/m.test(text));
+  check(
+    'security.txt non scade entro 30 giorni',
+    Number.isFinite(daysLeft) && daysLeft > 30,
+    'aggiorna Expires in public/.well-known/security.txt (massimo un anno avanti)',
+  );
 }
 
 if (failures > 0) {

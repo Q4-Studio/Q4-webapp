@@ -216,8 +216,12 @@
           "value": "camera=(), microphone=(), geolocation=()"
         },
         {
+          "key": "Reporting-Endpoints",
+          "value": "posthog=\"https://t.q4.studio/report/?token=phc_rQ5hv4mSHZWas8eHzFWYH6c9EEeGQ7H7XgptbNMpeUWP&v=1\""
+        },
+        {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' 'unsafe-inline' https://connect.facebook.net https://www.googletagmanager.com https://*.posthog.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https:; connect-src 'self' https: https://*.posthog.com https://*.sentry.io https://*.ingest.sentry.io https://*.ingest.de.sentry.io; worker-src 'self' blob: data:; frame-src https://www.googletagmanager.com; object-src 'none'; base-uri 'self'; frame-ancestors 'self';"
+          "value": "default-src 'self'; script-src 'self' 'unsafe-inline' https://t.q4.studio https://*.posthog.com https://www.googletagmanager.com https://*.googletagmanager.com https://www.google.com https://www.googleadservices.com https://googleads.g.doubleclick.net https://connect.facebook.net https://widgets.leadconnectorhq.com https://assets.apollo.io https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://widgets.leadconnectorhq.com; font-src 'self' https://fonts.gstatic.com https://widgets.leadconnectorhq.com data:; img-src 'self' data: blob: https:; connect-src 'self' https:; worker-src 'self' blob: data:; frame-src https://www.googletagmanager.com https://td.doubleclick.net https://widgets.leadconnectorhq.com https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; report-uri https://t.q4.studio/report/?token=phc_rQ5hv4mSHZWas8eHzFWYH6c9EEeGQ7H7XgptbNMpeUWP&v=1; report-to posthog"
         }
       ]
     },

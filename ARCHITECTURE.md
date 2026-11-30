@@ -414,8 +414,6 @@ useEffect(() => {
 **File**: `.env.local` (NON committato su git)
 
 ```env
-# GoHighLevel Webhook per contact form
-VITE_WEBHOOK_URL=https://services.leadconnectorhq.com/hooks/.../webhook-trigger/...
 
 # Supabase Configuration
 VITE_SUPABASE_URL=https://xxx.supabase.co
@@ -424,7 +422,7 @@ VITE_SUPABASE_ANON_KEY=eyJ...  # ANON key, non service_role!
 
 **Accesso in codice**:
 ```typescript
-const url = import.meta.env.VITE_WEBHOOK_URL;
+// browser: solo variabili VITE_ (finiscono nel bundle pubblico)
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 ```
 
@@ -432,6 +430,12 @@ const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 - `.env.local` è escluso da git tramite `*.local` in `.gitignore`
 - Usa sempre `VITE_SUPABASE_ANON_KEY` (non service_role) nel browser
 - Le chiavi service_role NON possono essere usate client-side
+- I form (contatti e supporto app) inviano al backend form-webhooks
+  (`https://webhook.q4s.tech`, repo `skebby11/form-webhooks`) tramite `lib/forms.ts`
+  e l'helper `lib/q4forms.ts`: Turnstile, origine ammessa, limite di invii, honeypot,
+  campi, salvataggio ed email di notifica stanno nel backend. Nel bundle ci sono solo
+  gli id degli endpoint e la site key Turnstile, entrambi pubblici. In locale
+  (`localhost`) il backend risponde `origin`: è voluto
 
 ---
 
@@ -550,9 +554,9 @@ useEffect(() => {
 - ✅ Verifica che `published = true` nel DB
 
 ### 3. Form non invia
-- ✅ Verifica `VITE_WEBHOOK_URL` in `.env.local`
-- ✅ Controlla Network tab per response del webhook
-- ✅ Testa il webhook URL con Postman/curl
+- ✅ Controlla nel Network tab la risposta di `POST https://webhook.q4s.tech/v1/submit/frm_…`
+  (`origin` = dominio non ammesso nell'endpoint, `captcha` = Turnstile, `validation` = campi)
+- ✅ Controlla invii e lavori nel pannello di form-webhooks (`npm run forms -- jobs`)
 
 ### 4. Animazioni non funzionano
 - ✅ Verifica import di GSAP e plugin

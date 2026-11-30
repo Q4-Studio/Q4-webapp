@@ -45,12 +45,11 @@ CREATE POLICY "Allow public read access to published posts"
   FOR SELECT
   USING (published = true);
 
--- Create policy to allow authenticated users to manage all posts
--- You can customize this based on your authentication setup
-CREATE POLICY "Allow authenticated users full access"
-  ON blog_posts
-  FOR ALL
-  USING (auth.role() = 'authenticated');
+-- Nessuna policy di scrittura: il sito non usa Supabase Auth e gli articoli si
+-- gestiscono con la chiave secret (che ignora RLS). Una policy "authenticated
+-- full access" darebbe lettura delle bozze, modifica e cancellazione a
+-- chiunque si registri con un'email, se le iscrizioni sono aperte.
+DROP POLICY IF EXISTS "Allow authenticated users full access" ON blog_posts;
 
 -- Create function to automatically update updated_at timestamp
 CREATE OR REPLACE FUNCTION update_updated_at_column()

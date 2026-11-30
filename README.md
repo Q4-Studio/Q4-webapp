@@ -35,9 +35,6 @@ Sito web ufficiale di **Q4 Studio**, agenzia specializzata in Meta Advertising, 
 
    Crea un file `.env.local` nella root del progetto:
    ```env
-   # GoHighLevel Webhook per contact form
-   VITE_WEBHOOK_URL=your_gohighlevel_webhook_url
-
    # Supabase Configuration
    VITE_SUPABASE_URL=https://your-project.supabase.co
    VITE_SUPABASE_ANON_KEY=your_supabase_anon_key

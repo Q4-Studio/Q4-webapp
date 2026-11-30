@@ -7,8 +7,9 @@ import { IconBox } from './ResourceCard';
 import { lightFormClasses as t } from './ContactForm';
 import posthog from '../lib/posthog';
 import { Sentry } from '../lib/sentry';
+import { formErrorMessage, isConfigError, LEAD_LIMITS, sendForm, supportClient } from '../lib/forms';
+import { useTurnstile } from '../lib/useTurnstile';
 
-const SUPPORT_WEBHOOK_URL = import.meta.env.VITE_APP_SUPPORT_WEBHOOK_URL || 'https://services.leadconnectorhq.com/hooks/YoRWq5tyW2U6PsMmbr5e/webhook-trigger/124c9122-ea5c-4be6-bdbd-64927a29e776';
 
 const TOPICS = [
   { icon: HelpCircle, title: 'Problemi di accesso', text: 'Difficoltà con login o password? Indica il tuo account nel messaggio.' },
@@ -31,8 +32,10 @@ const AppSupport: React.FC = () => {
     subject: '',
     message: ''
   });
+  const turnstile = useTurnstile('support', 'light');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitStatus, setSubmitStatus] = useState<'idle' | 'success' | 'error'>('idle');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     setFormData({
@@ -41,45 +44,67 @@ const AppSupport: React.FC = () => {
     });
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setIsSubmitting(true);
     setSubmitStatus('idle');
+    setErrorMessage(null);
+    let autoReset = true;
+    const contact = "Contattaci direttamente tramite l'app.";
 
+    let tokenUsed = false;
     try {
-      const response = await fetch(SUPPORT_WEBHOOK_URL, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          ...formData,
-          timestamp: new Date().toISOString(),
-          source: 'Q4 CRM App - Support Page'
-        })
-      });
+      const token = await turnstile.getToken();
+      if (token.status === 'unmounted') return;
+      if (token.status !== 'ok') {
+        setSubmitStatus('error');
+        autoReset = false;
+        if (token.status === 'interactive') {
+          setErrorMessage('Completa la verifica di sicurezza qui sopra e invia di nuovo.');
+          posthog.capture('support_request_submission_failed', { failure_type: 'captcha_pending' });
+        } else {
+          setErrorMessage(`Verifica di sicurezza non riuscita. Riprova tra poco. ${contact}`);
+          posthog.capture('support_request_submission_failed', { failure_type: 'captcha_unavailable' });
+          Sentry.captureMessage('support_request_turnstile_unavailable', { level: 'warning', tags: { form: 'app_support' } });
+        }
+        return;
+      }
 
-      if (response.ok) {
+      // Validazione, salvataggio e email di notifica nel backend dei form (lib/forms.ts).
+      tokenUsed = true;
+      const result = await sendForm(supportClient, { ...formData, source: 'Q4 CRM App - Support Page' }, token);
+
+      if (result.ok) {
         setSubmitStatus('success');
         setFormData({ name: '', email: '', phone: '', subject: '', message: '' });
         posthog.capture('support_request_submitted');
       } else {
         setSubmitStatus('error');
-        posthog.capture('support_request_submission_failed', { failure_type: 'http_error' });
-        Sentry.captureMessage('support_request_submission_failed', {
-          level: 'error',
-          tags: { form: 'app_support', failure_type: 'http_error' },
-          extra: { status: response.status },
+        setErrorMessage(formErrorMessage(result, contact, { subject: 'Tipo di problema', message: 'Descrizione del problema' }));
+        autoReset = false;
+        posthog.capture('support_request_submission_failed', {
+          failure_type: result.error,
+          fields: result.fields ? Object.keys(result.fields).join(',') : undefined,
         });
+        if (isConfigError(result)) {
+          Sentry.captureMessage('support_request_submission_failed', {
+            level: 'error',
+            tags: { form: 'app_support', failure_type: result.error },
+            extra: { fields: result.fields },
+          });
+        }
       }
     } catch (error) {
       console.error('Form submission error:', error);
       setSubmitStatus('error');
-      posthog.capture('support_request_submission_failed', { failure_type: 'network_error' });
-      Sentry.captureException(error, { tags: { form: 'app_support', failure_type: 'network_error' } });
+      autoReset = false;
+      posthog.capture('support_request_submission_failed', { failure_type: 'exception' });
+      Sentry.captureException(error, { tags: { form: 'app_support', failure_type: 'exception' } });
     } finally {
+      // Token Turnstile monouso: nuovo token dopo ogni tentativo, anche interrotto.
+      if (tokenUsed) turnstile.reset();
       setIsSubmitting(false);
-      setTimeout(() => setSubmitStatus('idle'), 5000);
+      if (autoReset) setTimeout(() => setSubmitStatus('idle'), 5000);
     }
   };
 
@@ -113,22 +138,22 @@ const AppSupport: React.FC = () => {
       <section className="px-6 pb-24 md:pb-[160px]" aria-labelledby="supporto-form">
         <PaperBlock padding="px-5 py-14 md:px-20 md:py-[100px]">
           <h2 id="supporto-form" className="h-l" style={{ fontSize: 'clamp(2.25rem, 4.4vw, 4.5rem)' }}>Invia una richiesta di supporto.</h2>
-          <form onSubmit={handleSubmit} className="mx-auto mt-12 max-w-[960px] rounded-3xl bg-white p-6 shadow-[0_30px_70px_-30px_rgba(76,29,149,0.35)] md:mt-16 md:p-12">
+          <form onSubmit={handleSubmit} className="relative mx-auto mt-12 max-w-[960px] rounded-3xl bg-white p-6 shadow-[0_30px_70px_-30px_rgba(76,29,149,0.35)] md:mt-16 md:p-12">
             <div className="mb-6 grid grid-cols-1 gap-6 md:grid-cols-2">
               <div>
                 <label htmlFor="name" className={labelClass}>Nome e Cognome *</label>
-                <input type="text" id="name" name="name" value={formData.name} onChange={handleChange} required autoComplete="name" className={inputClass} placeholder="Mario Rossi" />
+                <input type="text" id="name" name="name" value={formData.name} onChange={handleChange} maxLength={LEAD_LIMITS.name} required autoComplete="name" className={inputClass} placeholder="Mario Rossi" />
               </div>
               <div>
                 <label htmlFor="email" className={labelClass}>Email *</label>
-                <input type="email" id="email" name="email" value={formData.email} onChange={handleChange} required autoComplete="email" className={inputClass} placeholder="mario@esempio.it" />
+                <input type="email" id="email" name="email" value={formData.email} onChange={handleChange} maxLength={LEAD_LIMITS.email} required autoComplete="email" className={inputClass} placeholder="mario@esempio.it" />
               </div>
             </div>
 
             <div className="mb-6 grid grid-cols-1 gap-6 md:grid-cols-2">
               <div>
                 <label htmlFor="phone" className={labelClass}>Telefono</label>
-                <input type="tel" id="phone" name="phone" value={formData.phone} onChange={handleChange} autoComplete="tel" className={inputClass} placeholder="+39 123 456 7890" />
+                <input type="tel" id="phone" name="phone" value={formData.phone} onChange={handleChange} maxLength={LEAD_LIMITS.phone} autoComplete="tel" className={inputClass} placeholder="+39 123 456 7890" />
               </div>
               <div>
                 <label htmlFor="subject" className={labelClass}>Tipo di problema *</label>
@@ -150,6 +175,7 @@ const AppSupport: React.FC = () => {
                 id="message"
                 name="message"
                 value={formData.message}
+                maxLength={LEAD_LIMITS.message}
                 onChange={handleChange}
                 required
                 rows={5}
@@ -168,9 +194,11 @@ const AppSupport: React.FC = () => {
             {submitStatus === 'error' && (
               <div role="alert" className={`mb-6 flex items-center gap-3 rounded-xl p-4 ${t.error}`}>
                 <AlertCircle className="h-5 w-5 flex-shrink-0" aria-hidden="true" />
-                <span>Errore nell'invio. Riprova o contattaci direttamente tramite l'app.</span>
+                <span>{errorMessage ?? "Errore nell'invio. Riprova o contattaci direttamente tramite l'app."}</span>
               </div>
             )}
+
+            <div ref={turnstile.containerRef} className="flex justify-center [&:not(:empty)]:mb-6" />
 
             <div className="flex justify-center">
               <button type="submit" disabled={isSubmitting} className="btn btn-dark disabled:cursor-not-allowed disabled:opacity-50">
