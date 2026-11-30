@@ -651,43 +651,41 @@ const supabase = supabaseUrl && supabaseAnonKey && !isPlaceholderSupabaseConfigu
   ? createClient(supabaseUrl, supabaseAnonKey)
   : null;
 
-async function fetchBlogPosts() {
+// null = Supabase non configurato (build locale senza .env): il blog resta
+// vuoto e la build prosegue. Con Supabase configurato un errore ferma la
+// build: meglio un deploy fallito che un sito pubblicato senza articoli,
+// sitemap compresa.
+async function fetchBlogPosts(): Promise<any[] | null> {
   if (!supabase) {
     console.warn('⚠️  Supabase not configured. Skipping blog prerender.');
-    return [];
+    return null;
   }
 
-  try {
-    const { data, error } = await supabase
-      .from('blog_posts')
-      .select('*')
-      .eq('published', true)
-      .order('date', { ascending: false });
+  const { data, error } = await supabase
+    .from('blog_posts')
+    .select('*')
+    .eq('published', true)
+    .order('date', { ascending: false });
 
-    if (error) {
-      console.error('❌ Error fetching blog posts:', error.message);
-      return [];
-    }
-
-    return (data || []).map((dbPost: any) => ({
-      id: dbPost.id,
-      slug: dbPost.slug,
-      title: dbPost.title,
-      excerpt: dbPost.excerpt,
-      content: dbPost.content,
-      coverImage: dbPost.cover_image,
-      category: dbPost.category,
-      date: dbPost.date,
-      readTime: dbPost.read_time,
-      author: {
-        name: dbPost.author_name,
-        image: dbPost.author_image,
-      },
-    }));
-  } catch (err) {
-    console.error('❌ Exception fetching blog posts:', err);
-    return [];
+  if (error) {
+    throw new Error(`Errore nel recupero degli articoli da Supabase: ${error.message}`);
   }
+
+  return (data || []).map((dbPost: any) => ({
+    id: dbPost.id,
+    slug: dbPost.slug,
+    title: dbPost.title,
+    excerpt: dbPost.excerpt,
+    content: dbPost.content,
+    coverImage: dbPost.cover_image,
+    category: dbPost.category,
+    date: dbPost.date,
+    readTime: dbPost.read_time,
+    author: {
+      name: dbPost.author_name,
+      image: dbPost.author_image,
+    },
+  }));
 }
 
 // Markdown degli articoli: stesso parser di components/BlogArticle.tsx
@@ -1800,12 +1798,13 @@ function buildIndexAndBlogMds(blogPosts: any[]): void {
   }
 
   // Fetch blog posts from Supabase
-  const blogPosts = await fetchBlogPosts();
+  const fetchedBlogPosts = await fetchBlogPosts();
+  const blogPosts = fetchedBlogPosts ?? [];
 
   // Le pagine statiche linkano articoli con slug copiati in data/blogLinks.ts:
-  // se uno non risulta pubblicato il link è morto. Senza articoli (Supabase
-  // non configurato) il controllo non ha niente con cui confrontare.
-  if (blogPosts.length > 0) {
+  // se uno non risulta pubblicato il link è morto. Il controllo vale per ogni
+  // risposta di Supabase, anche vuota; si salta solo senza Supabase configurato.
+  if (fetchedBlogPosts !== null) {
     const published = new Set(blogPosts.map((post: any) => post.slug));
     const linked = [...trackingBlogLinks, ...caseStudies.flatMap((study) => study.further ?? [])];
     const dead = [...new Set(linked.map((link) => link.slug))].filter((slug) => !published.has(slug));
