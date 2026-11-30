@@ -1,5 +1,6 @@
 import { seoPages, siteUrl, resourcesPath, clusterHub, pageLastModified, asHeading, asSentence, getRelatedSeoPages, resourceArticleCopy, resourceGroups, resourceKicker, resourcePagesInOrder, resourcesIndexCopy } from '../data/seoPages.ts';
 import { caseStudies, caseStudiesIndexCopy, caseStudiesPath, CaseStudy, candianiFigures } from '../data/caseStudies.ts';
+import { blogHref, furtherReadingHeading, trackingBlogLinks } from '../data/blogLinks.ts';
 import { aiAgentsFaqs, aiAgentsOffer, aiAgentsPackages, faqPageSchema, homeFaqs, homePriceRows, metaAdvertisingFaqs, priceRowText, priceWithFrom, sitesOffer, sitesWebAiFaqs, trackingFaqs, trackingOffer, trackingPackages, trackingSchemaFaqs } from '../data/servicePages.ts';
 import { CALCULATOR_EXAMPLE, CALCULATOR_LEAD, CALCULATOR_SOURCE, CALCULATOR_TITLE } from '../data/trackingCalculator.ts';
 import { blogArticleCopy, blogAuthors, blogIndexCopy, blogPath, formatPostDate, notFoundCopy, relatedPosts, technicalPartnerCopy } from '../data/extraPages.ts';
@@ -554,6 +555,9 @@ function generateCaseStudyDetailHtml(study: CaseStudy): string {
   const sourcesHtml = study.sources && study.sources.length > 0
     ? `<div class="mt-12 max-w-[760px]"><h2 class="text-[22px]" style="letter-spacing:-0.02em">Fonti dei numeri</h2><ul class="bul mt-4">${study.sources.map((source) => `<li>${escapeHtml(source)}</li>`).join('')}</ul></div>`
     : '';
+  const furtherHtml = study.further && study.further.length > 0
+    ? `<div class="mt-12 max-w-[760px]"><h2 class="text-[22px]" style="letter-spacing:-0.02em">${escapeHtml(furtherReadingHeading)}</h2><ul class="bul mt-4">${study.further.map((link) => `<li><a href="${blogHref(link.slug)}">${escapeHtml(link.title)}</a></li>`).join('')}</ul></div>`
+    : '';
   const ctaHtml = study.cta
     ? `<section class="px-6 pb-6"><div class="close"><div class="aur aur-1 opacity-80" aria-hidden="true"></div><div class="aur aur-2 opacity-80" aria-hidden="true"></div><div class="grid60" aria-hidden="true"></div><div class="relative mx-auto max-w-[1440px] px-6 py-40 text-center md:px-12 md:py-[180px]"><h2 style="font-size:clamp(3.25rem,9.5vw,10rem);letter-spacing:-0.055em;line-height:0.95">${escapeHtml(study.cta.heading)}</h2><p class="lead mx-auto mt-12 max-w-[560px] text-gray-300">${escapeHtml(study.cta.body)}</p><div class="mt-14 md:mt-20"><a href="${study.cta.href}" class="btn btn-white">${escapeHtml(study.cta.label)}</a></div></div></div></section>`
     : '';
@@ -582,7 +586,7 @@ function generateCaseStudyDetailHtml(study: CaseStudy): string {
       <section class="px-6 pb-24 md:px-12 md:pb-[160px]"><div class="mx-auto max-w-[1440px]">${sectionTitle(study.results.heading)}${lead(study.results.intro, 'mt-8 md:mt-10')}${study.results.stats && study.results.stats.length > 0 ? `<div class="mt-16 md:mt-20">${statGrid(study.results.stats)}</div>` : ''}${lead(study.results.note, 'mt-12')}</div></section>
       ${dataHtml}
       <section class="px-6 pb-24 md:px-12 md:pb-[160px]"><div class="mx-auto max-w-[1440px]">${sectionTitle(study.whyItMatters.heading)}<div class="ml-auto mt-12 max-w-[760px] md:mt-16">${whyItMattersHtml}</div></div></section>
-      <section class="px-6 pb-24 md:px-12 md:pb-[160px]"><div class="mx-auto max-w-[1440px]"><div class="flex flex-wrap gap-2.5">${servicesHtml}</div>${sourcesHtml}</div></section>
+      <section class="px-6 pb-24 md:px-12 md:pb-[160px]"><div class="mx-auto max-w-[1440px]"><div class="flex flex-wrap gap-2.5">${servicesHtml}</div>${sourcesHtml}${furtherHtml}</div></section>
       ${ctaHtml}
     </article>
     </div>
@@ -855,7 +859,7 @@ function generateServerSideTrackingHtml(): string {
   <section id="pacchetti"><h2>I pacchetti.</h2>${trackingPackagesHtml}<p>Documentazione ufficiale: <a href="https://developers.google.com/tag-platform/tag-manager/server-side" target="_blank" rel="noopener noreferrer">Google Tag Manager server-side</a>, <a href="https://developers.facebook.com/docs/marketing-api/conversions-api/" target="_blank" rel="noopener noreferrer">Meta Conversions API</a>, <a href="https://support.google.com/google-ads/answer/9888656" target="_blank" rel="noopener noreferrer">Google Enhanced Conversions</a>.</p></section>
   <section><h2>${candianiFigures.recovered} segnali recuperati in ${candianiFigures.windowLabel}.</h2><p>Su Candiani Denim abbiamo recuperato ${candianiFigures.recovered} segnali in ${candianiFigures.windowLabel}, di cui ${candianiFigures.trackingPrevention} bloccati dai sistemi di tracking prevention dei browser e ${candianiFigures.adBlockers} dagli ad blocker. Oltre la metà degli acquisti (${candianiFigures.purchaseShare}) e quasi metà degli inizi di checkout (${candianiFigures.checkoutShare}) sarebbero rimasti invisibili alle piattaforme.</p><a href="/casi-studio/candiani-denim-tracking-server-side">Leggi il caso studio completo</a></section>
   <section id="faq"><h2>Domande frequenti</h2>${trackingFaqHtml}</section>
-  <section><h2>Approfondisci</h2><div class="grid gap-4 md:grid-cols-2"><a href="/risorse/tracking-server-side-deduplicazione-eventi">Tracking server-side e deduplicazione degli eventi</a><a href="/agenti-ai">Dopo il tracciamento: agenti AI e automazioni</a></div></section>
+  <section><h2>Approfondisci</h2><div class="grid gap-4 md:grid-cols-2"><a href="/risorse/tracking-server-side-deduplicazione-eventi">Tracking server-side e deduplicazione degli eventi</a>${trackingBlogLinks.map((link) => `<a href="${blogHref(link.slug)}">${escapeHtml(link.title)}</a>`).join('')}<a href="/agenti-ai">Dopo il tracciamento: agenti AI e automazioni</a></div></section>
   <section><h2>Non sai se il tuo tracciamento è a posto?</h2><p>L'audit da 490 € ti dà una risposta documentata in cinque giorni.</p><a href="#contatti">Richiedi l'audit</a></section><section id="contatti" aria-label="Audit tracciamento">${STATIC_CONTACT_HTML}</section>`;
   const trackingServiceSchema = {
     '@context': 'https://schema.org',
@@ -1543,6 +1547,11 @@ function buildHubMds(): void {
     `Su Candiani Denim ${candianiFigures.recovered} segnali recuperati in ${candianiFigures.windowLabel}: ` + `${siteUrl}${caseStudiesPath}/candiani-denim-tracking-server-side`,
     '',
     faqSection(trackingFaqs),
+    '',
+    '## Approfondisci',
+    '',
+    `- Tracking server-side e deduplicazione degli eventi: ${siteUrl}${resourcesPath}/tracking-server-side-deduplicazione-eventi`,
+    ...trackingBlogLinks.map((link) => `- ${link.title}: ${siteUrl}${blogHref(link.slug)}`),
   ]);
 
   registerMd('/siti-web-ai', 'Siti web con AI per aziende B2B | Q4 Studio', 'Siti e landing page B2B fatti con l\'AI, non dall\'AI: asset su misura, motion e produzione foto-video. Progetti da 2.999 €.', [
@@ -1648,6 +1657,7 @@ function buildIndexAndBlogMds(blogPosts: any[]): void {
       study.whyItMatters.paragraphs.join('\n\n'),
       '',
       ...(study.sources && study.sources.length > 0 ? ['## Fonti dei numeri', '', ...study.sources.map((src) => `- ${src}`), ''] : []),
+      ...(study.further && study.further.length > 0 ? [`## ${furtherReadingHeading}`, '', ...study.further.map((link) => `- ${link.title}: ${siteUrl}${blogHref(link.slug)}`), ''] : []),
     ]);
   }
 
@@ -1791,6 +1801,18 @@ function buildIndexAndBlogMds(blogPosts: any[]): void {
 
   // Fetch blog posts from Supabase
   const blogPosts = await fetchBlogPosts();
+
+  // Le pagine statiche linkano articoli con slug copiati in data/blogLinks.ts:
+  // se uno non risulta pubblicato il link è morto. Senza articoli (Supabase
+  // non configurato) il controllo non ha niente con cui confrontare.
+  if (blogPosts.length > 0) {
+    const published = new Set(blogPosts.map((post: any) => post.slug));
+    const linked = [...trackingBlogLinks, ...caseStudies.flatMap((study) => study.further ?? [])];
+    const dead = [...new Set(linked.map((link) => link.slug))].filter((slug) => !published.has(slug));
+    if (dead.length > 0) {
+      throw new Error(`data/blogLinks.ts linka articoli non pubblicati: ${dead.join(', ')}`);
+    }
+  }
   console.log(`📚 Fetched ${blogPosts.length} blog posts`);
 
   // Generate resources hub page (/risorse): canonical path used by App.tsx and data/seoPages.ts.

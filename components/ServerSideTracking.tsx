@@ -10,6 +10,7 @@ import { Bullets, NoteCard, OkIcon, PaperBlock } from './home2/primitives';
 import { trackingFaqs, trackingOffer, trackingPackages, trackingSchemaFaqs, type TrackingPackage } from '../data/servicePages';
 import { siteUrl } from '../data/seoPages';
 import { candianiFigures } from '../data/caseStudies';
+import { blogHref, trackingBlogLinks } from '../data/blogLinks';
 import { trackCtaClick } from '../utils/dataLayer';
 import { onInternalLink, scrollToId } from '../utils/navigate';
 
@@ -67,6 +68,7 @@ const steps = [
 
 const related = [
   { tag: 'Guida', title: 'Tracking server-side e deduplicazione degli eventi', desc: 'Come evitare di contare due volte la stessa conversione.', href: '/risorse/tracking-server-side-deduplicazione-eventi' },
+  ...trackingBlogLinks.map((link) => ({ tag: 'Articolo', title: link.title, desc: link.desc, href: blogHref(link.slug) })),
   { tag: 'Dopo', title: 'Dopo il tracciamento: agenti AI e automazioni', desc: 'Con i dati a posto, si può automatizzare.', href: '/agenti-ai' },
 ];
 
