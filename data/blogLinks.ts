@@ -42,6 +42,11 @@ export const blogLinks = {
     title: 'Perché Google Ads e Meta non tracciano più tutte le conversioni',
     desc: 'Consenso, browser e iOS: da dove nascono i buchi nei dati.',
   },
+  enhancedConversions: {
+    slug: 'enhanced-conversions-google-ads',
+    title: 'Enhanced Conversions su Google Ads: setup e primi risultati attesi',
+    desc: 'Come si attivano le conversioni avanzate e cosa aspettarsi nelle prime settimane.',
+  },
 } satisfies Record<string, BlogLink>;
 
 /** "Approfondisci" di /tracciamento-server-side: gli articoli del cluster A. */
@@ -49,6 +54,7 @@ export const trackingBlogLinks: BlogLink[] = [
   blogLinks.serverSidePmi,
   blogLinks.consentMode,
   blogLinks.conversionsApi,
+  blogLinks.enhancedConversions,
 ];
 
 /** Titolo comune della sezione articoli nei casi studio (React, HTML statico, Markdown). */
