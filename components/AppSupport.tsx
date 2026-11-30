@@ -7,8 +7,8 @@ import { IconBox } from './ResourceCard';
 import { lightFormClasses as t } from './ContactForm';
 import posthog from '../lib/posthog';
 import { Sentry } from '../lib/sentry';
+import { HoneypotField, submitLead, useFormStartedAt } from '../lib/lead';
 
-const SUPPORT_WEBHOOK_URL = import.meta.env.VITE_APP_SUPPORT_WEBHOOK_URL || 'https://services.leadconnectorhq.com/hooks/YoRWq5tyW2U6PsMmbr5e/webhook-trigger/124c9122-ea5c-4be6-bdbd-64927a29e776';
 
 const TOPICS = [
   { icon: HelpCircle, title: 'Problemi di accesso', text: 'Difficoltà con login o password? Indica il tuo account nel messaggio.' },
@@ -31,6 +31,7 @@ const AppSupport: React.FC = () => {
     subject: '',
     message: ''
   });
+  const startedAt = useFormStartedAt();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitStatus, setSubmitStatus] = useState<'idle' | 'success' | 'error'>('idle');
 
@@ -41,23 +42,15 @@ const AppSupport: React.FC = () => {
     });
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const formElement = e.currentTarget;
     setIsSubmitting(true);
     setSubmitStatus('idle');
 
     try {
-      const response = await fetch(SUPPORT_WEBHOOK_URL, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          ...formData,
-          timestamp: new Date().toISOString(),
-          source: 'Q4 CRM App - Support Page'
-        })
-      });
+      // Validazione e inoltro al webhook del CRM in api/lead.ts.
+      const response = await submitLead('support', formElement, startedAt.current, formData);
 
       if (response.ok) {
         setSubmitStatus('success');
@@ -113,7 +106,8 @@ const AppSupport: React.FC = () => {
       <section className="px-6 pb-24 md:pb-[160px]" aria-labelledby="supporto-form">
         <PaperBlock padding="px-5 py-14 md:px-20 md:py-[100px]">
           <h2 id="supporto-form" className="h-l" style={{ fontSize: 'clamp(2.25rem, 4.4vw, 4.5rem)' }}>Invia una richiesta di supporto.</h2>
-          <form onSubmit={handleSubmit} className="mx-auto mt-12 max-w-[960px] rounded-3xl bg-white p-6 shadow-[0_30px_70px_-30px_rgba(76,29,149,0.35)] md:mt-16 md:p-12">
+          <form onSubmit={handleSubmit} className="relative mx-auto mt-12 max-w-[960px] rounded-3xl bg-white p-6 shadow-[0_30px_70px_-30px_rgba(76,29,149,0.35)] md:mt-16 md:p-12">
+            <HoneypotField />
             <div className="mb-6 grid grid-cols-1 gap-6 md:grid-cols-2">
               <div>
                 <label htmlFor="name" className={labelClass}>Nome e Cognome *</label>

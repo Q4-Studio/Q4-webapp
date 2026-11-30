@@ -7,6 +7,7 @@ import { getAttribution, getGaClientId, getGaSessionId } from '../utils/attribut
 import { pushDataLayerEvent } from '../utils/dataLayer';
 import posthog from '../lib/posthog';
 import { Sentry } from '../lib/sentry';
+import { HoneypotField, submitLead, useFormStartedAt } from '../lib/lead';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -70,6 +71,7 @@ const ContactForm: React.FC<ContactFormProps> = ({ showHeader = true, subject, h
     company: '',
     message: ''
   });
+  const startedAt = useFormStartedAt();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitStatus, setSubmitStatus] = useState<'idle' | 'success' | 'error'>('idle');
   // Email da `company` (data/companyPages.ts), la stessa di schema e pagine aziendali.
@@ -117,8 +119,9 @@ const ContactForm: React.FC<ContactFormProps> = ({ showHeader = true, subject, h
     });
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const formElement = e.currentTarget;
     setIsSubmitting(true);
     setSubmitStatus('idle');
 
@@ -143,49 +146,26 @@ const ContactForm: React.FC<ContactFormProps> = ({ showHeader = true, subject, h
     };
 
     try {
-      // Get webhook URL from environment variable or use placeholder
-      const webhookUrl = import.meta.env.VITE_WEBHOOK_URL || '';
-      const submissionPayload = {
+      // Il server (api/lead.ts) valida i campi, aggiunge timestamp e source e
+      // inoltra al webhook del CRM: l'URL del webhook non sta più nel bundle.
+      const response = await submitLead('contact', formElement, startedAt.current, {
         ...formData,
-        ...(subject ? { subject } : {}),
-        timestamp: new Date().toISOString(),
-        source: 'Q4 Studio Website',
+        subject,
         event_id: eventId,
         page_url: window.location.href,
         ...attribution,
-        ...(gaClientId ? { ga_client_id: gaClientId } : {}),
-        ...(gaSessionId ? { ga_session_id: gaSessionId } : {})
-      };
-
-      if (!webhookUrl) {
-        console.warn('VITE_WEBHOOK_URL not configured. Form data:', submissionPayload);
-        // Simulate success for demo purposes
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        setSubmitStatus('success');
-        setFormData({ name: '', email: '', phone: '', company: '', message: '' });
-        notifyGa4();
-        posthog.capture('contact_form_submitted', {
-          form_context: subject ? 'service_inquiry' : 'general_inquiry',
-          submission_mode: 'demo',
-        });
-        return;
-      }
-
-      const response = await fetch(webhookUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(submissionPayload)
+        ga_client_id: gaClientId,
+        ga_session_id: gaSessionId,
       });
 
       if (response.ok) {
+        const result = (await response.json().catch(() => ({}))) as { mode?: string };
         setSubmitStatus('success');
         setFormData({ name: '', email: '', phone: '', company: '', message: '' });
         notifyGa4();
         posthog.capture('contact_form_submitted', {
           form_context: subject ? 'service_inquiry' : 'general_inquiry',
-          submission_mode: 'webhook',
+          submission_mode: result.mode === 'demo' ? 'demo' : 'webhook',
         });
       } else {
         setSubmitStatus('error');
@@ -235,6 +215,8 @@ const ContactForm: React.FC<ContactFormProps> = ({ showHeader = true, subject, h
         <form ref={formRef} onSubmit={handleSubmit} className={`relative rounded-3xl p-8 md:p-12 ${t.form}`}>
           {/* Background glow */}
           {!light && <div className="absolute inset-0 bg-gradient-to-br from-indigo-500/5 to-purple-500/5 rounded-3xl -z-10" />}
+
+          <HoneypotField />
 
           {subject && (
             <div className={`mb-8 rounded-2xl border px-5 py-4 ${t.subjectBox}`}>
