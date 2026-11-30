@@ -72,9 +72,8 @@ const ContactForm: React.FC<ContactFormProps> = ({ showHeader = true, subject, h
     company: '',
     message: ''
   });
-  // Apertura del form (tempo minimo di compilazione) ed event_id del lead, che
-  // resta lo stesso nei tentativi dopo un errore e cambia dopo un invio riuscito.
-  const openedAt = useRef(Date.now());
+  // event_id del lead: resta lo stesso nei tentativi dopo un errore (il backend
+  // non crea doppioni) e cambia dopo un invio riuscito.
   const eventIdRef = useRef(newEventId());
   const turnstile = useTurnstile('contact', light ? 'light' : 'dark');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -140,24 +139,31 @@ const ContactForm: React.FC<ContactFormProps> = ({ showHeader = true, subject, h
     const eventId = eventIdRef.current;
     const attribution = getAttribution();
 
+    let tokenUsed = false;
     try {
-      const turnstileToken = await turnstile.getToken();
-      if (!turnstileToken) {
+      const token = await turnstile.getToken();
+      if (token.status === 'unmounted') return;
+      if (token.status !== 'ok') {
         setSubmitStatus('error');
-        setErrorMessage(`Verifica di sicurezza non riuscita. Ricarica la pagina e riprova, oppure scrivici a ${email}.`);
         autoReset = false;
-        posthog.capture('contact_form_submission_failed', { form_context: formContext, failure_type: 'captcha_unavailable' });
-        Sentry.captureMessage('contact_form_turnstile_unavailable', { level: 'warning', tags: { form: 'contact' } });
+        if (token.status === 'interactive') {
+          // La casella di verifica è visibile: basta completarla e reinviare.
+          setErrorMessage('Completa la verifica di sicurezza qui sopra e invia di nuovo.');
+          posthog.capture('contact_form_submission_failed', { form_context: formContext, failure_type: 'captcha_pending' });
+        } else {
+          setErrorMessage(`Verifica di sicurezza non riuscita. Riprova tra poco, oppure scrivici a ${email}.`);
+          posthog.capture('contact_form_submission_failed', { form_context: formContext, failure_type: 'captcha_unavailable' });
+          Sentry.captureMessage('contact_form_turnstile_unavailable', { level: 'warning', tags: { form: 'contact' } });
+        }
         return;
       }
 
+      tokenUsed = true;
       const result = await sendForm(
         contactClient,
         { ...formData, subject, source: 'Q4 Studio Website', event_id: eventId },
-        { turnstileToken, openedAt: openedAt.current },
+        token,
       );
-      // Il token Turnstile è monouso: ne serve uno nuovo per il prossimo invio.
-      turnstile.reset();
 
       if (result.ok) {
         eventIdRef.current = newEventId();
@@ -174,7 +180,7 @@ const ContactForm: React.FC<ContactFormProps> = ({ showHeader = true, subject, h
         posthog.capture('contact_form_submitted', { form_context: formContext, submission_mode: 'q4forms' });
       } else {
         setSubmitStatus('error');
-        setErrorMessage(formErrorMessage(result, `Scrivici a ${email}.`));
+        setErrorMessage(formErrorMessage(result, `Scrivici a ${email}.`, { subject: 'Richiesta' }));
         autoReset = false;
         posthog.capture('contact_form_submission_failed', {
           form_context: formContext,
@@ -192,6 +198,7 @@ const ContactForm: React.FC<ContactFormProps> = ({ showHeader = true, subject, h
     } catch (error) {
       console.error('Form submission error:', error);
       setSubmitStatus('error');
+      autoReset = false;
       posthog.capture('contact_form_submission_failed', {
         form_context: formContext,
         failure_type: 'exception',
@@ -201,6 +208,9 @@ const ContactForm: React.FC<ContactFormProps> = ({ showHeader = true, subject, h
         extra: { event_id: eventId },
       });
     } finally {
+      // Il token Turnstile è monouso: dopo un tentativo, riuscito, fallito o
+      // interrotto da un'eccezione, ne serve uno nuovo.
+      if (tokenUsed) turnstile.reset();
       setIsSubmitting(false);
       // Il successo sparisce dopo 5 secondi; un errore resta finché l'utente non reinvia.
       if (autoReset) setTimeout(() => setSubmitStatus('idle'), 5000);

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { Send, CheckCircle, AlertCircle, HelpCircle, MessageSquare, Mail } from 'lucide-react';
 import Reveal from './home2/Reveal';
 import SubHero from './home2/SubHero';
@@ -32,7 +32,6 @@ const AppSupport: React.FC = () => {
     subject: '',
     message: ''
   });
-  const openedAt = useRef(Date.now());
   const turnstile = useTurnstile('support', 'light');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitStatus, setSubmitStatus] = useState<'idle' | 'success' | 'error'>('idle');
@@ -53,24 +52,27 @@ const AppSupport: React.FC = () => {
     let autoReset = true;
     const contact = "Contattaci direttamente tramite l'app.";
 
+    let tokenUsed = false;
     try {
-      const turnstileToken = await turnstile.getToken();
-      if (!turnstileToken) {
+      const token = await turnstile.getToken();
+      if (token.status === 'unmounted') return;
+      if (token.status !== 'ok') {
         setSubmitStatus('error');
-        setErrorMessage(`Verifica di sicurezza non riuscita. Ricarica la pagina e riprova. ${contact}`);
         autoReset = false;
-        posthog.capture('support_request_submission_failed', { failure_type: 'captcha_unavailable' });
-        Sentry.captureMessage('support_request_turnstile_unavailable', { level: 'warning', tags: { form: 'app_support' } });
+        if (token.status === 'interactive') {
+          setErrorMessage('Completa la verifica di sicurezza qui sopra e invia di nuovo.');
+          posthog.capture('support_request_submission_failed', { failure_type: 'captcha_pending' });
+        } else {
+          setErrorMessage(`Verifica di sicurezza non riuscita. Riprova tra poco. ${contact}`);
+          posthog.capture('support_request_submission_failed', { failure_type: 'captcha_unavailable' });
+          Sentry.captureMessage('support_request_turnstile_unavailable', { level: 'warning', tags: { form: 'app_support' } });
+        }
         return;
       }
 
       // Validazione, salvataggio e email di notifica nel backend dei form (lib/forms.ts).
-      const result = await sendForm(
-        supportClient,
-        { ...formData, source: 'Q4 CRM App - Support Page' },
-        { turnstileToken, openedAt: openedAt.current },
-      );
-      turnstile.reset();
+      tokenUsed = true;
+      const result = await sendForm(supportClient, { ...formData, source: 'Q4 CRM App - Support Page' }, token);
 
       if (result.ok) {
         setSubmitStatus('success');
@@ -78,7 +80,7 @@ const AppSupport: React.FC = () => {
         posthog.capture('support_request_submitted');
       } else {
         setSubmitStatus('error');
-        setErrorMessage(formErrorMessage(result, contact));
+        setErrorMessage(formErrorMessage(result, contact, { subject: 'Tipo di problema', message: 'Descrizione del problema' }));
         autoReset = false;
         posthog.capture('support_request_submission_failed', {
           failure_type: result.error,
@@ -95,9 +97,12 @@ const AppSupport: React.FC = () => {
     } catch (error) {
       console.error('Form submission error:', error);
       setSubmitStatus('error');
+      autoReset = false;
       posthog.capture('support_request_submission_failed', { failure_type: 'exception' });
       Sentry.captureException(error, { tags: { form: 'app_support', failure_type: 'exception' } });
     } finally {
+      // Token Turnstile monouso: nuovo token dopo ogni tentativo, anche interrotto.
+      if (tokenUsed) turnstile.reset();
       setIsSubmitting(false);
       if (autoReset) setTimeout(() => setSubmitStatus('idle'), 5000);
     }

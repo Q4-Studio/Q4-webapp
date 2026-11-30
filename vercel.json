@@ -226,15 +226,6 @@
       ]
     },
     {
-      "source": "/assets/(.*)",
-      "headers": [
-        {
-          "key": "Cross-Origin-Resource-Policy",
-          "value": "same-origin"
-        }
-      ]
-    },
-    {
       "source": "/(.*)\\.(js|css|png|jpg|jpeg|webp|avif|svg|ico|woff2|mp4|webm)$",
       "headers": [
         {

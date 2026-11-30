@@ -6,7 +6,7 @@ import { TURNSTILE_SITE_KEY } from './forms';
  * invisibile e produce il token da solo, mostra una casella solo se Cloudflare
  * vuole una verifica in più. Un widget per form, con la `action` dell'endpoint
  * (turnstile_action: "contact" / "support"). Il token è monouso: dopo ogni
- * invio, riuscito o no, si chiama reset().
+ * tentativo di invio si chiama reset().
  */
 
 interface TurnstileApi {
@@ -21,8 +21,21 @@ declare global {
   }
 }
 
+/**
+ * - `ok`: token pronto; `ageMs` è da quanto è stato emesso (orologio monotono).
+ * - `interactive`: Cloudflare chiede una verifica visibile che l'utente non ha
+ *   ancora completato; il form resta com'è e l'utente reinvia dopo averla fatta.
+ * - `unavailable`: script non caricato o nessun token entro il tempo massimo.
+ * - `unmounted`: il form non c'è più, il chiamante non deve fare altro.
+ */
+export type TurnstileTokenResult =
+  | { status: 'ok'; token: string; ageMs: number }
+  | { status: 'interactive' | 'unavailable' | 'unmounted' };
+
 const SCRIPT_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+/** Attesa massima del token invisibile; con la verifica visibile si aspetta di più. */
 const TOKEN_WAIT_MS = 15000;
+const INTERACTIVE_WAIT_MS = 120000;
 
 let scriptPromise: Promise<TurnstileApi> | null = null;
 
@@ -45,21 +58,24 @@ function loadTurnstile(): Promise<TurnstileApi> {
   return scriptPromise;
 }
 
+type Waiter = (result: TurnstileTokenResult) => void;
+
 export function useTurnstile(action: 'contact' | 'support', theme: 'light' | 'dark') {
   const containerRef = useRef<HTMLDivElement>(null);
   const widgetId = useRef<string | null>(null);
-  const token = useRef<string | null>(null);
-  const waiters = useRef<((value: string | null) => void)[]>([]);
+  const token = useRef<{ value: string; issuedAt: number } | null>(null);
+  const interactive = useRef(false);
+  const mounted = useRef(true);
+  const waiters = useRef<Waiter[]>([]);
 
-  const setToken = useCallback((value: string | null) => {
-    token.current = value;
-    if (value) {
-      waiters.current.forEach((resolve) => resolve(value));
-      waiters.current = [];
-    }
+  const flush = useCallback((result: TurnstileTokenResult) => {
+    const pending = waiters.current;
+    waiters.current = [];
+    pending.forEach((resolve) => resolve(result));
   }, []);
 
   useEffect(() => {
+    mounted.current = true;
     if (!TURNSTILE_SITE_KEY) return;
     let cancelled = false;
     loadTurnstile()
@@ -72,41 +88,71 @@ export function useTurnstile(action: 'contact' | 'support', theme: 'light' | 'da
           language: 'it',
           appearance: 'interaction-only',
           size: 'flexible',
-          callback: (value: string) => setToken(value),
-          'expired-callback': () => setToken(null),
-          'timeout-callback': () => setToken(null),
+          callback: (value: string) => {
+            interactive.current = false;
+            token.current = { value, issuedAt: performance.now() };
+            flush({ status: 'ok', token: value, ageMs: 0 });
+          },
+          'before-interactive-callback': () => {
+            interactive.current = true;
+          },
+          'after-interactive-callback': () => {
+            interactive.current = false;
+          },
+          'expired-callback': () => {
+            token.current = null;
+          },
+          'timeout-callback': () => {
+            token.current = null;
+          },
           'error-callback': () => {
-            setToken(null);
-            // Lasciamo a Turnstile il nuovo tentativo, senza mostrare l'errore in console come eccezione.
+            token.current = null;
+            // Lasciamo a Turnstile il nuovo tentativo, senza eccezione in console.
             return true;
           },
         });
       })
-      .catch(() => {
-        /* gestito in getToken: senza token il form mostra l'errore di verifica */
-      });
+      .catch(() => flush({ status: 'unavailable' }));
     return () => {
       cancelled = true;
+      mounted.current = false;
+      flush({ status: 'unmounted' });
       if (widgetId.current) window.turnstile?.remove(widgetId.current);
       widgetId.current = null;
       token.current = null;
+      interactive.current = false;
     };
-  }, [action, theme, setToken]);
+  }, [action, theme, flush]);
 
-  /** Il token corrente, oppure aspetta che arrivi (al massimo 15 s). null = verifica non riuscita. */
-  const getToken = useCallback((): Promise<string | null> => {
-    if (token.current) return Promise.resolve(token.current);
-    if (!TURNSTILE_SITE_KEY) return Promise.resolve(null);
+  /**
+   * Il token corrente, oppure aspetta che arrivi: fino a 15 s se il widget è
+   * invisibile, fino a 2 minuti mentre l'utente completa la verifica visibile.
+   */
+  const getToken = useCallback((): Promise<TurnstileTokenResult> => {
+    if (!mounted.current) return Promise.resolve({ status: 'unmounted' });
+    if (token.current) {
+      return Promise.resolve({ status: 'ok', token: token.current.value, ageMs: performance.now() - token.current.issuedAt });
+    }
+    if (!TURNSTILE_SITE_KEY) return Promise.resolve({ status: 'unavailable' });
     return new Promise((resolve) => {
-      const done = (value: string | null) => {
+      const started = performance.now();
+      let timer: ReturnType<typeof setTimeout>;
+      const done: Waiter = (result) => {
         clearTimeout(timer);
-        resolve(value);
+        resolve(result);
       };
-      const timer = setTimeout(() => {
+      const check = () => {
+        const elapsed = performance.now() - started;
+        const limit = interactive.current ? INTERACTIVE_WAIT_MS : TOKEN_WAIT_MS;
+        if (elapsed < limit) {
+          timer = setTimeout(check, Math.min(1000, limit - elapsed));
+          return;
+        }
         waiters.current = waiters.current.filter((w) => w !== done);
-        resolve(null);
-      }, TOKEN_WAIT_MS);
+        resolve({ status: interactive.current ? 'interactive' : 'unavailable' });
+      };
       waiters.current.push(done);
+      timer = setTimeout(check, 1000);
     });
   }, []);
 

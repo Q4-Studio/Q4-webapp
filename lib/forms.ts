@@ -19,8 +19,11 @@ export const TURNSTILE_SITE_KEY = (import.meta.env.VITE_TURNSTILE_SITE_KEY as st
 // Stream GA4 del sito: serve all'helper per leggere session id e numero dal cookie _ga_<ID>.
 const GA_MEASUREMENT_ID = 'G-1CJ2SD465E';
 
-/** Tempo minimo di compilazione dell'endpoint (min_fill_seconds), con margine per l'orologio del client. */
-const MIN_FILL_MS = 4000;
+/**
+ * Tempo minimo tra emissione del token Turnstile e invio: min_fill_seconds
+ * dell'endpoint (3 s) più un secondo di margine. Vedi sendForm.
+ */
+const MIN_TOKEN_AGE_MS = 4000;
 
 function make(id: string) {
   return createClient({ endpoint: SUBMIT_BASE + id, gaMeasurementId: GA_MEASUREMENT_ID });
@@ -48,18 +51,25 @@ export function newEventId(): string {
 }
 
 /**
- * Invia con il client indicato. Se il form è stato compilato in meno del tempo
- * minimo (autocompletamento), aspetta prima di inviare: il backend tratterebbe
- * l'invio come bot e lo scarterebbe rispondendo comunque "ok".
+ * Invia con il client indicato.
+ *
+ * Il backend scarta come bot, rispondendo comunque "ok", un invio arrivato
+ * prima di min_fill_seconds. Di default l'helper manda come `_t` l'ora di
+ * apertura letta dall'orologio del dispositivo, che il server confronta con il
+ * proprio: con un orologio avanti di qualche minuto un lead vero sparirebbe in
+ * silenzio. Per questo `_t` non viene mandato (NaN diventa null nel JSON) e il
+ * server usa il challenge_ts di Turnstile, cioè ora di Cloudflare contro ora del
+ * Worker. Qui aspettiamo che il token abbia almeno MIN_TOKEN_AGE_MS, misurati
+ * con l'orologio monotono del browser, che non dipende dall'ora di sistema.
  */
 export async function sendForm(
   client: Client,
   data: Record<string, unknown>,
-  opts: { turnstileToken: string; openedAt: number },
+  token: { token: string; ageMs: number },
 ): Promise<Q4FormsResult> {
-  const wait = MIN_FILL_MS - (Date.now() - opts.openedAt);
+  const wait = MIN_TOKEN_AGE_MS - token.ageMs;
   if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-  return client.submit(data, opts);
+  return client.submit(data, { turnstileToken: token.token, openedAt: Number.NaN });
 }
 
 const FIELD_LABELS: Record<string, string> = {
@@ -67,7 +77,7 @@ const FIELD_LABELS: Record<string, string> = {
   email: 'Email',
   phone: 'Telefono',
   company: 'Azienda',
-  subject: 'Tipo di problema',
+  subject: 'Oggetto',
   message: 'Messaggio',
 };
 
@@ -77,15 +87,23 @@ const FIELD_ERRORS: Record<string, string> = {
   too_long: 'è troppo lungo',
 };
 
-/** Messaggio in italiano per un invio non riuscito. `contact` è il recapito alternativo da mostrare. */
-export function formErrorMessage(result: Extract<Q4FormsResult, { ok: false }>, contact: string): string {
+/**
+ * Messaggio in italiano per un invio non riuscito. `contact` è il recapito
+ * alternativo da mostrare; `labels` sostituisce le etichette dei campi del form.
+ */
+export function formErrorMessage(
+  result: Extract<Q4FormsResult, { ok: false }>,
+  contact: string,
+  labels: Record<string, string> = {},
+): string {
   const fields = result.fields ?? {};
+  const label = (name: string) => labels[name] ?? FIELD_LABELS[name] ?? name;
   if (result.error === 'validation') {
     if (fields._body === 'too_large') return 'Il messaggio è troppo lungo: accorcialo e riprova.';
     const named = Object.entries(fields).filter(([name]) => !name.startsWith('_'));
     if (named.length > 0) {
       return named
-        .map(([name, code]) => `Il campo "${FIELD_LABELS[name] ?? name}" ${FIELD_ERRORS[code] ?? FIELD_ERRORS.invalid}.`)
+        .map(([name, code]) => `Il campo "${label(name)}" ${FIELD_ERRORS[code] ?? FIELD_ERRORS.invalid}.`)
         .join(' ');
     }
     return `Il modulo non è disponibile al momento. ${contact}`;
