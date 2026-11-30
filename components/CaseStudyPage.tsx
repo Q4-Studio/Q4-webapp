@@ -6,6 +6,7 @@ import CloseCta from './home2/CloseCta';
 import { OkIcon, PaperBlock } from './home2/primitives';
 import { trackCtaClick } from '../utils/dataLayer';
 import { onInternalLink } from '../utils/navigate';
+import { blogHref, furtherReadingHeading } from '../data/blogLinks';
 
 interface CaseStudyPageProps {
   study: CaseStudy;
@@ -281,6 +282,18 @@ const CaseStudyPage: React.FC<CaseStudyPageProps> = ({ study }) => {
               <h2 className="text-[22px]" style={{ letterSpacing: '-0.02em' }}>Fonti dei numeri</h2>
               <ul className="bul mt-4">
                 {study.sources.map((source) => <li key={source}>{source}</li>)}
+              </ul>
+            </Reveal>
+          )}
+          {study.further && study.further.length > 0 && (
+            <Reveal delay={0.12} className="mt-12 max-w-[760px]">
+              <h2 className="text-[22px]" style={{ letterSpacing: '-0.02em' }}>{furtherReadingHeading}</h2>
+              <ul className="bul mt-4">
+                {study.further.map((link) => (
+                  <li key={link.slug}>
+                    <a href={blogHref(link.slug)} onClick={onInternalLink(blogHref(link.slug))} className="text-[#0a0a0a] underline decoration-purple-400/60 underline-offset-4 hover:text-purple-700">{link.title}</a>
+                  </li>
+                ))}
               </ul>
             </Reveal>
           )}

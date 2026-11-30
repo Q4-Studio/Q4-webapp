@@ -1,3 +1,5 @@
+import { blogLinks, type BlogLink } from './blogLinks';
+
 export interface CaseStudyLink {
   label: string;
   href: string;
@@ -100,6 +102,8 @@ export interface CaseStudy {
   };
   /** Fonti dei numeri (strumento e periodo), elencate a fine pagina. */
   sources?: string[];
+  /** Articoli del blog sullo stesso tema, elencati dopo le fonti ("Per approfondire"). */
+  further?: BlogLink[];
   cta?: { heading: string; body: string; label: string; href: string };
   /** Tag di servizi/tecnologie coinvolte, mostrati come pillole a fine pagina. */
   services: string[];
@@ -257,6 +261,7 @@ export const caseStudies: CaseStudy[] = [
       'Meta Gestione eventi, Pixel di Candiani Denim, 23 ottobre – 19 novembre 2026.',
       'Screenshot originali e valori estratti conservati da Q4 Studio, disponibili su richiesta.'
     ],
+    further: [blogLinks.conversionsApi, blogLinks.clientVsServer, blogLinks.googleAdsGap],
     cta: {
       heading: 'Quanti segnali stanno perdendo le tue campagne?',
       body: 'L’audit di tracciamento ti dà una risposta documentata e una mappa di cosa sistemare.',
