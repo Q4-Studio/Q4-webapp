@@ -7,7 +7,7 @@ import { IconBox } from './ResourceCard';
 import { lightFormClasses as t } from './ContactForm';
 import posthog from '../lib/posthog';
 import { Sentry } from '../lib/sentry';
-import { HoneypotField, submitLead, useFormStartedAt } from '../lib/lead';
+import { HoneypotField, LEAD_LIMITS, submitLead, useFormStartedAt } from '../lib/lead';
 
 
 const TOPICS = [
@@ -34,6 +34,7 @@ const AppSupport: React.FC = () => {
   const startedAt = useFormStartedAt();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitStatus, setSubmitStatus] = useState<'idle' | 'success' | 'error'>('idle');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     setFormData({
@@ -47,22 +48,38 @@ const AppSupport: React.FC = () => {
     const formElement = e.currentTarget;
     setIsSubmitting(true);
     setSubmitStatus('idle');
+    setErrorMessage(null);
+    let autoReset = true;
 
     try {
       // Validazione e inoltro al webhook del CRM in api/lead.ts.
-      const response = await submitLead('support', formElement, startedAt.current, formData);
+      const result = await submitLead('support', formElement, startedAt.current, formData);
 
-      if (response.ok) {
+      if (result.status === 'sent' || result.status === 'demo') {
         setSubmitStatus('success');
         setFormData({ name: '', email: '', phone: '', subject: '', message: '' });
         posthog.capture('support_request_submitted');
+      } else if (result.status === 'filtered') {
+        setSubmitStatus('error');
+        setErrorMessage("Non siamo riusciti a inviare la richiesta. Contattaci direttamente tramite l'app.");
+        autoReset = false;
+        posthog.capture('support_request_submission_filtered', { reason: result.reason });
+        Sentry.captureMessage('support_request_submission_filtered', {
+          level: 'warning',
+          tags: { form: 'app_support', reason: result.reason },
+        });
+      } else if (result.status === 'invalid') {
+        setSubmitStatus('error');
+        setErrorMessage(result.message);
+        autoReset = false;
+        posthog.capture('support_request_submission_failed', { failure_type: 'invalid_field', field: result.field });
       } else {
         setSubmitStatus('error');
         posthog.capture('support_request_submission_failed', { failure_type: 'http_error' });
         Sentry.captureMessage('support_request_submission_failed', {
           level: 'error',
           tags: { form: 'app_support', failure_type: 'http_error' },
-          extra: { status: response.status },
+          extra: { status: result.httpStatus },
         });
       }
     } catch (error) {
@@ -72,7 +89,7 @@ const AppSupport: React.FC = () => {
       Sentry.captureException(error, { tags: { form: 'app_support', failure_type: 'network_error' } });
     } finally {
       setIsSubmitting(false);
-      setTimeout(() => setSubmitStatus('idle'), 5000);
+      if (autoReset) setTimeout(() => setSubmitStatus('idle'), 5000);
     }
   };
 
@@ -111,18 +128,18 @@ const AppSupport: React.FC = () => {
             <div className="mb-6 grid grid-cols-1 gap-6 md:grid-cols-2">
               <div>
                 <label htmlFor="name" className={labelClass}>Nome e Cognome *</label>
-                <input type="text" id="name" name="name" value={formData.name} onChange={handleChange} required autoComplete="name" className={inputClass} placeholder="Mario Rossi" />
+                <input type="text" id="name" name="name" value={formData.name} onChange={handleChange} maxLength={LEAD_LIMITS.name} required autoComplete="name" className={inputClass} placeholder="Mario Rossi" />
               </div>
               <div>
                 <label htmlFor="email" className={labelClass}>Email *</label>
-                <input type="email" id="email" name="email" value={formData.email} onChange={handleChange} required autoComplete="email" className={inputClass} placeholder="mario@esempio.it" />
+                <input type="email" id="email" name="email" value={formData.email} onChange={handleChange} maxLength={LEAD_LIMITS.email} required autoComplete="email" className={inputClass} placeholder="mario@esempio.it" />
               </div>
             </div>
 
             <div className="mb-6 grid grid-cols-1 gap-6 md:grid-cols-2">
               <div>
                 <label htmlFor="phone" className={labelClass}>Telefono</label>
-                <input type="tel" id="phone" name="phone" value={formData.phone} onChange={handleChange} autoComplete="tel" className={inputClass} placeholder="+39 123 456 7890" />
+                <input type="tel" id="phone" name="phone" value={formData.phone} onChange={handleChange} maxLength={LEAD_LIMITS.phone} autoComplete="tel" className={inputClass} placeholder="+39 123 456 7890" />
               </div>
               <div>
                 <label htmlFor="subject" className={labelClass}>Tipo di problema *</label>
@@ -144,6 +161,7 @@ const AppSupport: React.FC = () => {
                 id="message"
                 name="message"
                 value={formData.message}
+                maxLength={LEAD_LIMITS.message}
                 onChange={handleChange}
                 required
                 rows={5}
@@ -162,7 +180,7 @@ const AppSupport: React.FC = () => {
             {submitStatus === 'error' && (
               <div role="alert" className={`mb-6 flex items-center gap-3 rounded-xl p-4 ${t.error}`}>
                 <AlertCircle className="h-5 w-5 flex-shrink-0" aria-hidden="true" />
-                <span>Errore nell'invio. Riprova o contattaci direttamente tramite l'app.</span>
+                <span>{errorMessage ?? "Errore nell'invio. Riprova o contattaci direttamente tramite l'app."}</span>
               </div>
             )}
 

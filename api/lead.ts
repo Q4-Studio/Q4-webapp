@@ -9,8 +9,9 @@
  *  - stessa origine (nessun POST da altri siti);
  *  - honeypot vuoto e tempo minimo di compilazione (bot più banali);
  *  - campi obbligatori, formato e lunghezze massime, caratteri di controllo.
- * Le richieste scartate dal filtro anti-bot ricevono comunque 200, così il bot
- * non capisce di essere stato filtrato.
+ * Le richieste scartate dal filtro anti-bot ricevono 200 con `filtered`: il
+ * browser non conta la conversione e mostra all'utente l'email di contatto,
+ * così un eventuale falso positivo non si perde in silenzio.
  *
  * Variabili d'ambiente (solo server, senza prefisso VITE_):
  *  - CONTACT_WEBHOOK_URL  → form contatti (fallback: VITE_WEBHOOK_URL)
@@ -18,7 +19,9 @@
  */
 
 const MAX_BODY_BYTES = 16 * 1024;
+// Devono coincidere con MIN_FILL_MS, HONEYPOT_NAME e LEAD_LIMITS in lib/lead.tsx.
 const MIN_FILL_MS = 3000;
+const HONEYPOT_NAME = 'q4_hp_ref';
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,253}\.[^\s@]{2,}$/;
 
 type FormKind = 'contact' | 'support';
@@ -108,8 +111,13 @@ export async function POST(request: Request): Promise<Response> {
     return json(415, { ok: false, error: 'unsupported_media_type' });
   }
 
-  const raw = await request.text();
-  if (raw.length > MAX_BODY_BYTES) return json(413, { ok: false, error: 'payload_too_large' });
+  const declared = Number(request.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
+    return json(413, { ok: false, error: 'payload_too_large' });
+  }
+  const bytes = await request.arrayBuffer();
+  if (bytes.byteLength > MAX_BODY_BYTES) return json(413, { ok: false, error: 'payload_too_large' });
+  const raw = new TextDecoder().decode(bytes);
 
   let body: Record<string, unknown>;
   try {
@@ -123,12 +131,14 @@ export async function POST(request: Request): Promise<Response> {
   const kind = body.form;
   if (kind !== 'contact' && kind !== 'support') return json(400, { ok: false, error: 'invalid_form' });
 
-  // Anti-bot: honeypot compilato o invio più veloce di un umano → scarto silenzioso.
-  const honeypot = typeof body.website === 'string' ? body.website.trim() : '';
+  // Anti-bot: honeypot compilato o invio più veloce di un umano → non inoltrato.
+  const honeypotValue = body[HONEYPOT_NAME];
+  const honeypot = typeof honeypotValue === 'string' ? honeypotValue.trim() : '';
   const elapsed = typeof body.elapsed_ms === 'number' ? body.elapsed_ms : 0;
   if (honeypot || elapsed < MIN_FILL_MS) {
-    console.warn(`[lead] scartato dal filtro anti-bot (form=${kind}, honeypot=${Boolean(honeypot)}, elapsed=${elapsed})`);
-    return json(200, { ok: true });
+    const reason = honeypot ? 'honeypot' : 'too_fast';
+    console.warn(`[lead] scartato dal filtro anti-bot (form=${kind}, reason=${reason}, elapsed=${elapsed})`);
+    return json(200, { ok: true, filtered: reason });
   }
 
   const fields: Record<string, string> = {};

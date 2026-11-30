@@ -7,7 +7,7 @@ import { getAttribution, getGaClientId, getGaSessionId } from '../utils/attribut
 import { pushDataLayerEvent } from '../utils/dataLayer';
 import posthog from '../lib/posthog';
 import { Sentry } from '../lib/sentry';
-import { HoneypotField, submitLead, useFormStartedAt } from '../lib/lead';
+import { HoneypotField, LEAD_LIMITS, submitLead, useFormStartedAt } from '../lib/lead';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -74,6 +74,8 @@ const ContactForm: React.FC<ContactFormProps> = ({ showHeader = true, subject, h
   const startedAt = useFormStartedAt();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitStatus, setSubmitStatus] = useState<'idle' | 'success' | 'error'>('idle');
+  // Messaggio d'errore specifico (campo da correggere, invio filtrato); null = generico.
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   // Email da `company` (data/companyPages.ts), la stessa di schema e pagine aziendali.
   const { email } = company;
 
@@ -124,6 +126,9 @@ const ContactForm: React.FC<ContactFormProps> = ({ showHeader = true, subject, h
     const formElement = e.currentTarget;
     setIsSubmitting(true);
     setSubmitStatus('idle');
+    setErrorMessage(null);
+    let autoReset = true;
+    const formContext = subject ? 'service_inquiry' : 'general_inquiry';
 
     // Un solo event_id per il lead, condiviso tra il webhook CRM e il dataLayer:
     // permette di far quadrare la riga nel CRM con l'evento GA4 (e in futuro con
@@ -148,7 +153,7 @@ const ContactForm: React.FC<ContactFormProps> = ({ showHeader = true, subject, h
     try {
       // Il server (api/lead.ts) valida i campi, aggiunge timestamp e source e
       // inoltra al webhook del CRM: l'URL del webhook non sta più nel bundle.
-      const response = await submitLead('contact', formElement, startedAt.current, {
+      const result = await submitLead('contact', formElement, startedAt.current, {
         ...formData,
         subject,
         event_id: eventId,
@@ -158,32 +163,52 @@ const ContactForm: React.FC<ContactFormProps> = ({ showHeader = true, subject, h
         ga_session_id: gaSessionId,
       });
 
-      if (response.ok) {
-        const result = (await response.json().catch(() => ({}))) as { mode?: string };
+      if (result.status === 'sent' || result.status === 'demo') {
         setSubmitStatus('success');
         setFormData({ name: '', email: '', phone: '', company: '', message: '' });
         notifyGa4();
         posthog.capture('contact_form_submitted', {
-          form_context: subject ? 'service_inquiry' : 'general_inquiry',
-          submission_mode: result.mode === 'demo' ? 'demo' : 'webhook',
+          form_context: formContext,
+          submission_mode: result.status === 'demo' ? 'demo' : 'webhook',
+        });
+      } else if (result.status === 'filtered') {
+        // Il lead non è arrivato al CRM: niente conversione, e l'utente (se è
+        // una persona) ha comunque l'email per scriverci.
+        setSubmitStatus('error');
+        setErrorMessage(`Non siamo riusciti a inviare la richiesta. Scrivici a ${email}.`);
+        autoReset = false;
+        posthog.capture('contact_form_submission_filtered', { form_context: formContext, reason: result.reason });
+        Sentry.captureMessage('contact_form_submission_filtered', {
+          level: 'warning',
+          tags: { form: 'contact', reason: result.reason },
+          extra: { event_id: eventId },
+        });
+      } else if (result.status === 'invalid') {
+        setSubmitStatus('error');
+        setErrorMessage(result.message);
+        autoReset = false;
+        posthog.capture('contact_form_submission_failed', {
+          form_context: formContext,
+          failure_type: 'invalid_field',
+          field: result.field,
         });
       } else {
         setSubmitStatus('error');
         posthog.capture('contact_form_submission_failed', {
-          form_context: subject ? 'service_inquiry' : 'general_inquiry',
+          form_context: formContext,
           failure_type: 'http_error',
         });
         Sentry.captureMessage('contact_form_submission_failed', {
           level: 'error',
           tags: { form: 'contact', failure_type: 'http_error' },
-          extra: { status: response.status, event_id: eventId },
+          extra: { status: result.httpStatus, event_id: eventId },
         });
       }
     } catch (error) {
       console.error('Form submission error:', error);
       setSubmitStatus('error');
       posthog.capture('contact_form_submission_failed', {
-        form_context: subject ? 'service_inquiry' : 'general_inquiry',
+        form_context: formContext,
         failure_type: 'network_error',
       });
       Sentry.captureException(error, {
@@ -192,8 +217,9 @@ const ContactForm: React.FC<ContactFormProps> = ({ showHeader = true, subject, h
       });
     } finally {
       setIsSubmitting(false);
-      // Reset status after 5 seconds
-      setTimeout(() => setSubmitStatus('idle'), 5000);
+      // Successo ed errori generici spariscono dopo 5 secondi; un errore che
+      // chiede di correggere un campo resta finché l'utente non reinvia.
+      if (autoReset) setTimeout(() => setSubmitStatus('idle'), 5000);
     }
   };
 
@@ -235,6 +261,7 @@ const ContactForm: React.FC<ContactFormProps> = ({ showHeader = true, subject, h
                 id="name"
                 name="name"
                 value={formData.name}
+                maxLength={LEAD_LIMITS.name}
                 onChange={handleChange}
                 required
                 className={inputClass}
@@ -251,6 +278,7 @@ const ContactForm: React.FC<ContactFormProps> = ({ showHeader = true, subject, h
                 id="email"
                 name="email"
                 value={formData.email}
+                maxLength={LEAD_LIMITS.email}
                 onChange={handleChange}
                 required
                 className={inputClass}
@@ -269,6 +297,7 @@ const ContactForm: React.FC<ContactFormProps> = ({ showHeader = true, subject, h
                 id="phone"
                 name="phone"
                 value={formData.phone}
+                maxLength={LEAD_LIMITS.phone}
                 onChange={handleChange}
                 required
                 className={inputClass}
@@ -285,6 +314,7 @@ const ContactForm: React.FC<ContactFormProps> = ({ showHeader = true, subject, h
                 id="company"
                 name="company"
                 value={formData.company}
+                maxLength={LEAD_LIMITS.company}
                 onChange={handleChange}
                 required
                 className={inputClass}
@@ -301,6 +331,7 @@ const ContactForm: React.FC<ContactFormProps> = ({ showHeader = true, subject, h
               id="message"
               name="message"
               value={formData.message}
+              maxLength={LEAD_LIMITS.message}
               onChange={handleChange}
               rows={5}
               className={`${inputClass} resize-none`}
@@ -319,7 +350,7 @@ const ContactForm: React.FC<ContactFormProps> = ({ showHeader = true, subject, h
           {submitStatus === 'error' && (
             <div role="alert" className={`mb-6 p-4 rounded-xl flex items-center gap-3 ${t.error}`}>
               <AlertCircle className="w-5 h-5" />
-              <span>Errore nell'invio. Riprova o contattaci direttamente via email.</span>
+              <span>{errorMessage ?? "Errore nell'invio. Riprova o contattaci direttamente via email."}</span>
             </div>
           )}
 
