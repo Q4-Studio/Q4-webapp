@@ -56,7 +56,7 @@ const renderBlock = (block: ArticleBlock, index: number, prefix = 'b'): React.Re
     }
     case 'list': {
       const Tag = block.ordered ? 'ol' : 'ul';
-      return <Tag key={key}>{block.items.map((item, i) => <li key={i}>{renderInline(item, `${key}-${i}`)}</li>)}</Tag>;
+      return <Tag key={key} start={block.start}>{block.items.map((item, i) => <li key={i}>{renderInline(item, `${key}-${i}`)}</li>)}</Tag>;
     }
     case 'quote':
       return <blockquote key={key}>{block.blocks.map((inner, i) => renderBlock(inner, i, key))}</blockquote>;
