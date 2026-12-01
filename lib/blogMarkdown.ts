@@ -14,14 +14,22 @@ export interface TocItem {
 export type ArticleBlock =
   | { type: 'heading'; level: 1 | 2 | 3; text: string; id?: string }
   | { type: 'paragraph'; text: string }
-  | { type: 'list'; ordered: boolean; items: string[] }
+  | { type: 'list'; ordered: boolean; items: string[]; start?: number }
   | { type: 'quote'; blocks: ArticleBlock[] }
   | { type: 'image'; alt: string; src: string }
   | { type: 'code'; text: string }
   | { type: 'table'; header: string[]; rows: string[][] };
 
+/**
+ * Destinazione di un link markdown: ammette un livello di parentesi bilanciate,
+ * così `https://it.wikipedia.org/wiki/Lead_(marketing)` non viene troncato.
+ */
+const LINK_DESTINATION = String.raw`(?:[^()]|\([^()]*\))+`;
+const LINK = String.raw`\[[^\]]+\]\(${LINK_DESTINATION}\)`;
+const LINK_PARTS = new RegExp(String.raw`^\[([^\]]+)\]\((${LINK_DESTINATION})\)$`);
+
 export const plainText = (value: string): string => value
-  .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+  .replace(new RegExp(String.raw`\[([^\]]+)\]\(${LINK_DESTINATION}\)`, 'g'), '$1')
   .replace(/\*\*([^*]+)\*\*/g, '$1')
   .replace(/`([^`]+)`/g, '$1')
   .trim();
@@ -33,17 +41,25 @@ export const headingSlug = (value: string): string => plainText(value)
   .replace(/[^a-z0-9]+/g, '-')
   .replace(/^-+|-+$/g, '') || 'sezione';
 
-/** Link ammessi: path interni, ancore, https e mailto. Il resto diventa testo. */
+/**
+ * Link ammessi: path interni, ancore, http(s), mailto e tel. Il resto (path
+ * relativi, javascript:, data:, ...) diventa testo: rejectedLinks lo segnala
+ * nel build.
+ */
 export const safeLink = (href: string): { href: string; external: boolean } | null => {
   const value = href.trim();
   if ((value.startsWith('/') && !value.startsWith('//')) || /^#[a-z0-9][a-z0-9_-]*$/i.test(value)) {
     return { href: value, external: false };
   }
-  if (value.startsWith('https://') || value.startsWith('mailto:')) {
-    return { href: value, external: value.startsWith('https://') };
-  }
+  if (/^https?:\/\/[^/\s]/i.test(value)) return { href: value, external: true };
+  if (/^(mailto|tel):\S/i.test(value)) return { href: value, external: false };
   return null;
 };
+
+/** Destinazioni dei link scartati da safeLink: le stampa il prerender, così chi scrive se ne accorge. */
+export const rejectedLinks = (content: string): string[] => [...content.matchAll(new RegExp(LINK, 'g'))]
+  .map((match) => match[0].match(LINK_PARTS)?.[2] ?? '')
+  .filter((href) => !safeLink(href));
 
 /** Immagini ammesse: path interni e https. */
 const safeImage = (src: string): string | null => {
@@ -59,12 +75,12 @@ export type InlineToken =
 
 /** Grassetto, codice e link inline. */
 export const inlineTokens = (value: string): InlineToken[] => value
-  .split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/g)
+  .split(new RegExp(String.raw`(\*\*[^*]+\*\*|${'`'}[^${'`'}]+${'`'}|${LINK})`, 'g'))
   .filter(Boolean)
   .map((token): InlineToken => {
     if (token.startsWith('**') && token.endsWith('**') && token.length > 4) return { type: 'strong', text: token.slice(2, -2) };
     if (token.startsWith('`') && token.endsWith('`') && token.length > 2) return { type: 'code', text: token.slice(1, -1) };
-    const link = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+    const link = token.match(LINK_PARTS);
     if (link) {
       const destination = safeLink(link[2]);
       // [`ad_user_data`](url): testo del link in codice, senza i backtick.
@@ -86,13 +102,34 @@ const isTableDivider = (line: string): boolean => {
   return value.includes('|') && /^[\s|:-]+$/.test(value) && tableCells(value).every((cell) => /^:?-+:?$/.test(cell));
 };
 
+/**
+ * Id che la pagina dell'articolo usa già: route con hash di App.tsx
+ * (HASH_ROUTES), sezione e campi del form contatti, hero, indice. Un titolo con
+ * lo stesso slug ("Contatti", "Privacy", "Email") li coprirebbe, e il click
+ * nell'indice cambierebbe pagina o porterebbe al titolo invece che al form:
+ * il suo id diventa `sezione-<slug>`.
+ */
+const RESERVED_IDS = new Set([
+  'home', 'privacy', 'app-support', '404', 'contatti', 'hero', 'root',
+  'name', 'email', 'phone', 'company', 'subject', 'message',
+  'article-toc-title', 'altri-articoli',
+]);
+
+const ORDERED_ITEM = /^(\d+)\.\s+(.+)$/;
+const UNORDERED_ITEM = /^[-*]\s+(.+)$/;
+
 const parseBlocks = (lines: string[], toc: TocItem[] | null, headingCounts: Map<string, number>): ArticleBlock[] => {
   const blocks: ArticleBlock[] = [];
   let listItems: string[] = [];
   let listOrdered = false;
+  let listStart = 1;
 
   const flushList = () => {
-    if (listItems.length) blocks.push({ type: 'list', ordered: listOrdered, items: listItems });
+    if (listItems.length) {
+      blocks.push(listOrdered && listStart !== 1
+        ? { type: 'list', ordered: true, items: listItems, start: listStart }
+        : { type: 'list', ordered: listOrdered, items: listItems });
+    }
     listItems = [];
   };
 
@@ -161,7 +198,8 @@ const parseBlocks = (lines: string[], toc: TocItem[] | null, headingCounts: Map<
       const level = heading[1].length as 1 | 2 | 3;
       const text = heading[2];
       if ((level === 2 || level === 3) && toc) {
-        const base = headingSlug(text);
+        const slug = headingSlug(text);
+        const base = RESERVED_IDS.has(slug) ? `sezione-${slug}` : slug;
         const occurrence = (headingCounts.get(base) || 0) + 1;
         headingCounts.set(base, occurrence);
         const id = occurrence === 1 ? base : `${base}-${occurrence}`;
@@ -173,16 +211,26 @@ const parseBlocks = (lines: string[], toc: TocItem[] | null, headingCounts: Map<
       continue;
     }
 
-    const orderedItem = line.match(/^\d+\.\s+(.+)$/);
-    const unorderedItem = line.match(/^[-*]\s+(.+)$/);
+    const orderedItem = line.match(ORDERED_ITEM);
+    const unorderedItem = line.match(UNORDERED_ITEM);
     if (orderedItem || unorderedItem) {
       const ordered = Boolean(orderedItem);
-      const item = (orderedItem || unorderedItem)?.[1];
+      const item = orderedItem ? orderedItem[2] : unorderedItem?.[1];
       if (!item) continue;
       if (listItems.length && ordered !== listOrdered) flushList();
+      if (!listItems.length) listStart = orderedItem ? Number(orderedItem[1]) : 1;
       listOrdered = ordered;
       listItems.push(item);
       continue;
+    }
+
+    // Riga vuota tra due voci dello stesso elenco (`1. A`, riga vuota, `2. B`):
+    // l'elenco continua, invece di diventare tanti elenchi numerati da 1.
+    if (!line && listItems.length) {
+      let next = i + 1;
+      while (next < lines.length && !lines[next].trim()) next += 1;
+      const nextLine = next < lines.length ? lines[next].trim() : '';
+      if ((listOrdered ? ORDERED_ITEM : UNORDERED_ITEM).test(nextLine)) continue;
     }
 
     flushList();

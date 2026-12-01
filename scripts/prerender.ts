@@ -4,7 +4,7 @@ import { blogHref, furtherReadingHeading, trackingBlogLinks } from '../data/blog
 import { aiAgentsFaqs, aiAgentsOffer, aiAgentsPackages, faqPageSchema, homeFaqs, homePriceRows, metaAdvertisingFaqs, priceRowText, priceWithFrom, sitesOffer, sitesWebAiFaqs, trackingFaqs, trackingOffer, trackingPackages, trackingSchemaFaqs } from '../data/servicePages.ts';
 import { CALCULATOR_EXAMPLE, CALCULATOR_LEAD, CALCULATOR_SOURCE, CALCULATOR_TITLE } from '../data/trackingCalculator.ts';
 import { blogArticleCopy, blogAuthors, blogIndexCopy, blogPath, formatPostDate, notFoundCopy, relatedPosts, technicalPartnerCopy } from '../data/extraPages.ts';
-import { ArticleBlock, inlineTokens, parseArticle } from '../lib/blogMarkdown.ts';
+import { ArticleBlock, inlineTokens, parseArticle, rejectedLinks } from '../lib/blogMarkdown.ts';
 import { clientHref, clients, clientsCopy, clientsPath } from '../data/clientsPage.ts';
 import { aboutPageCopy, company, CompanyCard, contactPageCopy, cookieSections, LegalBlock, LegalSection, LegalText, privacyPageCopy, privacySections } from '../data/companyPages.ts';
 import { createClient } from '@supabase/supabase-js';
@@ -710,7 +710,7 @@ function renderArticleBlock(block: ArticleBlock): string {
     }
     case 'list': {
       const tag = block.ordered ? 'ol' : 'ul';
-      return `<${tag}>${block.items.map((item) => `<li>${renderArticleInline(item)}</li>`).join('')}</${tag}>`;
+      return `<${tag}${block.start ? ` start="${block.start}"` : ''}>${block.items.map((item) => `<li>${renderArticleInline(item)}</li>`).join('')}</${tag}>`;
     }
     case 'quote':
       return `<blockquote>${block.blocks.map(renderArticleBlock).join('')}</blockquote>`;
@@ -731,6 +731,9 @@ function renderArticleBlock(block: ArticleBlock): string {
 function generateBlogArticleHtml(post: any, posts: any[]): string {
   const pageUrl = `${siteUrl}${blogPath}/${post.slug}`;
   const { blocks, toc } = parseArticle(post.content);
+  for (const href of rejectedLinks(post.content)) {
+    console.warn(`⚠️  /blog/${post.slug}: link "${href}" non ammesso, pubblicato come testo (ammessi /path, #ancora, http(s), mailto, tel)`);
+  }
   const author = blogAuthors[post.author.name];
   const related = relatedPosts(post, posts);
   const { close } = blogArticleCopy;
