@@ -4,7 +4,7 @@
 // ricevono solo la categoria. Google non le usa per il ranking, ma finiscono
 // nei dati strutturati letti da altri motori e assistenti.
 
-export const blogKeywords: Record<string, string[]> = {
+export const blogKeywords = new Map<string, string[]>(Object.entries({
   'algoritmo-andromeda-meta-creativita-leva-competitiva': ['meta andromeda', 'creatività meta ads', 'meta advertising'],
   'server-side-tagging-pmi': ['server-side tagging', 'tracciamento server-side', 'costi server-side tagging', 'pmi'],
   'perche-google-ads-non-traccia-tutte-le-conversioni': ['conversioni google ads', 'conversioni meta', 'tracciamento conversioni', 'consenso cookie'],
@@ -13,11 +13,11 @@ export const blogKeywords: Record<string, string[]> = {
   'conversions-api-meta-segnali-persi-browser': ['conversions api', 'meta capi', 'meta pixel', 'tracciamento server-side'],
   'enhanced-conversions-google-ads': ['enhanced conversions', 'conversioni avanzate', 'google ads', 'tracciamento conversioni'],
   'quanto-costa-audit-tracciamento': ['audit tracciamento', 'audit tracking', 'prezzo audit tracciamento', 'ga4', 'consent mode v2'],
-};
+}));
 
 export const keywordsForPost = (slug: string, category: string): string[] => {
-  // Object.hasOwn: uno slug come "constructor" non deve leggere il prototipo.
-  const own = (Object.hasOwn(blogKeywords, slug) ? blogKeywords[slug] : undefined) ?? [];
+  // Map e non oggetto: uno slug come "constructor" non deve leggere il prototipo.
+  const own = blogKeywords.get(slug) ?? [];
   const cat = category.toLowerCase();
   return own.includes(cat) ? own : [...own, cat];
 };
