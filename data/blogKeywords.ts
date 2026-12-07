@@ -16,7 +16,8 @@ export const blogKeywords: Record<string, string[]> = {
 };
 
 export const keywordsForPost = (slug: string, category: string): string[] => {
-  const own = blogKeywords[slug] ?? [];
+  // Object.hasOwn: uno slug come "constructor" non deve leggere il prototipo.
+  const own = (Object.hasOwn(blogKeywords, slug) ? blogKeywords[slug] : undefined) ?? [];
   const cat = category.toLowerCase();
   return own.includes(cat) ? own : [...own, cat];
 };
