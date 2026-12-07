@@ -47,14 +47,20 @@ export const blogLinks = {
     title: 'Enhanced Conversions su Google Ads: setup e primi risultati attesi',
     desc: 'Come si attivano le conversioni avanzate e cosa aspettarsi nelle prime settimane.',
   },
+  quantoCostaAudit: {
+    slug: 'quanto-costa-audit-tracciamento',
+    title: 'Quanto costa un audit del tracciamento: prezzi 2026 e cosa deve includere',
+    desc: 'Prezzi in Italia e all’estero, cosa deve controllare e cosa fa salire il costo.',
+  },
 } satisfies Record<string, BlogLink>;
 
-/** "Approfondisci" di /tracciamento-server-side: gli articoli del cluster A. */
+/** "Approfondisci" di /tracciamento-server-side: gli articoli del cluster A e l'audit (F). */
 export const trackingBlogLinks: BlogLink[] = [
   blogLinks.serverSidePmi,
   blogLinks.consentMode,
   blogLinks.conversionsApi,
   blogLinks.enhancedConversions,
+  blogLinks.quantoCostaAudit,
 ];
 
 /** Titolo comune della sezione articoli nei casi studio (React, HTML statico, Markdown). */

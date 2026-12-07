@@ -196,7 +196,7 @@ Base: posizionamento "tecnico del marketing". Offerta di ingresso = tracciamento
 4. Consent Mode v2: guida pratica per chi fa ADV in Italia — A, MOFU — **✅ pubblicato** (`/blog/consent-mode-v2-adv-italia`)
 5. Conversions API Meta: come recuperare i segnali persi dai browser — A, MOFU (link caso Candiani) — **✅ pubblicato** (`/blog/conversions-api-meta-segnali-persi-browser`)
 6. Enhanced Conversions su Google Ads: setup e primi risultati attesi — A, MOFU (quick win KD7) — **✅ pubblicato** (`/blog/enhanced-conversions-google-ads`, 30 novembre 2026; nell'interfaccia italiana "conversioni avanzate", tutti i dati da documentazione Google, nessun dato Q4)
-7. Quanto costa un audit di tracciamento — F, BOFU
+7. Quanto costa un audit di tracciamento — F, BOFU — **✅ pubblicato** (`/blog/quanto-costa-audit-tracciamento`, 7 dicembre 2026; prezzi dei concorrenti verificati il 7 dicembre, citati per nome senza link; da aggiornare a gennaio 2027 per il "2026" nel titolo)
 8. Server-side tagging: quanto costa davvero (guida prezzi 2026) — F, BOFU
 9. Caso studio: 752.423 segnali recuperati in 90 giorni (Candiani) — A, BOFU
 10. Automazioni WhatsApp per PMI: messaggi → lead nel CRM — C, MOFU

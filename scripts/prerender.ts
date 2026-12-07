@@ -1,6 +1,7 @@
 import { seoPages, siteUrl, resourcesPath, clusterHub, pageLastModified, asHeading, asSentence, getRelatedSeoPages, resourceArticleCopy, resourceGroups, resourceKicker, resourcePagesInOrder, resourcesIndexCopy } from '../data/seoPages.ts';
 import { caseStudies, caseStudiesIndexCopy, caseStudiesPath, CaseStudy, candianiFigures } from '../data/caseStudies.ts';
 import { blogHref, furtherReadingHeading, trackingBlogLinks } from '../data/blogLinks.ts';
+import { keywordsForPost } from '../data/blogKeywords.ts';
 import { aiAgentsFaqs, aiAgentsOffer, aiAgentsPackages, faqPageSchema, homeFaqs, homePriceRows, metaAdvertisingFaqs, priceRowText, priceWithFrom, sitesOffer, sitesWebAiFaqs, trackingFaqs, trackingOffer, trackingPackages, trackingSchemaFaqs } from '../data/servicePages.ts';
 import { CALCULATOR_EXAMPLE, CALCULATOR_LEAD, CALCULATOR_SOURCE, CALCULATOR_TITLE } from '../data/trackingCalculator.ts';
 import { blogArticleCopy, blogAuthors, blogIndexCopy, blogPath, formatPostDate, notFoundCopy, relatedPosts, technicalPartnerCopy } from '../data/extraPages.ts';
@@ -765,7 +766,7 @@ function generateBlogArticleHtml(post: any, posts: any[]): string {
       '@id': pageUrl,
     },
     articleSection: post.category,
-    keywords: ['tracciamento server-side', 'automazioni ai', 'agenti ai', post.category.toLowerCase()],
+    keywords: keywordsForPost(post.slug, post.category),
     inLanguage: 'it-IT',
     timeRequired: post.readTime,
   };
