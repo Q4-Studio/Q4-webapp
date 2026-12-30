@@ -38,6 +38,14 @@ if (isSentryEnabled) {
       /chrome-extension:\/\//,
       /moz-extension:\/\//,
     ],
+    beforeSend(event) {
+      // AutoConsent (scanner e browser che chiudono da soli i banner cookie)
+      // gira in pagina via eval e lancia "Not Implemented" quando prova
+      // l'opt-in sul nostro banner: non è codice del sito (Q4-WEBAPP-5).
+      const frames = event.exception?.values?.flatMap((v) => v.stacktrace?.frames ?? []) ?? [];
+      if (frames.some((f) => f.function?.includes('AutoConsent'))) return null;
+      return event;
+    },
   });
 }
 
