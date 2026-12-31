@@ -42,9 +42,21 @@ if (isSentryEnabled) {
       // AutoConsent (scanner e browser che chiudono da soli i banner cookie)
       // gira in pagina via eval e lancia "Not Implemented" quando prova
       // l'opt-in sul nostro banner: non è codice del sito (Q4-WEBAPP-5).
-      const frames = event.exception?.values?.flatMap((v) => v.stacktrace?.frames ?? []) ?? [];
-      if (frames.some((f) => f.function?.includes('AutoConsent'))) return null;
-      return event;
+      // Si scarta solo il suo throw: messaggio esatto "Not Implemented" E
+      // (frame più interno di AutoConsent, oppure breadcrumb "autoconsent" in
+      // console, per le build minificate o senza stack). Un errore nostro
+      // con AutoConsent più in basso nello stack (es. un onClick del banner
+      // che esplode dopo il suo click) arriva comunque.
+      const values = event.exception?.values ?? [];
+      const exception = values[values.length - 1];
+      if (exception?.value !== 'Not Implemented') return event;
+      const frames = exception.stacktrace?.frames ?? [];
+      const topFrame = frames[frames.length - 1];
+      const thrownByAutoConsent = Boolean(topFrame?.function?.includes('AutoConsent'));
+      const autoConsentRan = (event.breadcrumbs ?? []).some(
+        (b) => b.category === 'console' && /^autoconsent\b/i.test(b.message ?? ''),
+      );
+      return thrownByAutoConsent || autoConsentRan ? null : event;
     },
   });
 }
